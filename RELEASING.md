@@ -25,6 +25,10 @@
   `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`;
+- **документация собрана из одного источника:** джоба `docs` (`rust.yml`) прогоняет
+  `tools/docs/build_readme.ps1`, требует пустой `git diff` по `README_SERVER_MULTIUSER.md` и
+  `installers/client_readme.md` и запускает `tools/docs/check_readme.py` (маркеры и перекрёстные
+  ссылки). Правка артефакта руками или забытая пересборка = красная джоба;
 - Python-проверки sidecar зелёные (`$env:PYTHONPATH='sidecar'; python -m unittest
   discover sidecar\tests`) — джоба `test-python` в `rust.yml` и `release.yml`;
   для набора анонимизации нужны `python-docx`, `openpyxl`, `lxml` (ставятся в джобе);
@@ -245,6 +249,14 @@ macOS-сборка вручную не выпускается; `build_rust_relea
 
 - **«Отказано в доступе (os error 5)» при релизной сборке** — запущен резидент
   (`llm_host.exe`), его exe залочен. Остановить резидент/MCP или собирать `-SkipBuild`.
+- **Пользовательские документы правятся только в `README.md`.** `README_SERVER_MULTIUSER.md`
+  (блок `docs:server`, главы 23–36) и `installers/client_readme.md` (блок `docs:client`,
+  приложение Е) — **генерируемые**: их собирает `tools/docs/build_readme.ps1`, а шапка файла
+  говорит об этом читателю. Правка артефакта руками затирается следующей сборкой, а джоба
+  `docs` в `rust.yml` падает на `git diff --exit-code`. Порядок: правим `README.md` →
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools/docs/build_readme.ps1` →
+  `python tools/docs/check_readme.py` → коммитим мастер и артефакты вместе.
+  `README_ANONYMIZATION.md` — тонкая обёртка-указатель на главу 19; содержимое живёт в README.
 - **`sidecar` собирается из `hds/*.py`** (`installers/build_sidecar.ps1`): нет модулей —
   сборка падает с «missing module». Локальный `-SidecarDir sidecar` кладёт в архив
   *исходники* воркера без портативного Python — годится только для отладки, для релиза

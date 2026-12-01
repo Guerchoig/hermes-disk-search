@@ -104,8 +104,26 @@ jobs:
           PYTHONPATH: sidecar
         run: python -m unittest discover sidecar/tests -v
 
+  # ---------- Documentation: one master, generated artifacts, live references -----
+  # README_SERVER_MULTIUSER.md и installers/client_readme.md — генерируемые артефакты
+  # README.md (tools/docs/build_readme.ps1): правка руками или забытая пересборка
+  # краснят джобу, как check-version краснит расхождение версии с тегом.
+  docs:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build README artifacts (one source of truth)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/docs/build_readme.ps1
+
+      - name: Artifacts must equal what the master produces
+        run: git diff --exit-code -- README_SERVER_MULTIUSER.md installers/client_readme.md
+
+      - name: Markers and cross-references
+        run: python tools/docs/check_readme.py
+
   build-windows:
-    needs: [test-rust, test-rust-windows, test-python]
+    needs: [test-rust, test-rust-windows, test-python, docs]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
