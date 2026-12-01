@@ -47,11 +47,15 @@ $targets = @(
         Kind  = 'server'
         Path  = 'README_SERVER_MULTIUSER.md'
         Title = '# Hermes Disk Search — сервер для нескольких пользователей: общий поиск, расшифровка видео/аудио и другие службы'
+        # Оглавление собирается из заголовков `## N.` самого блока: руками его не синхронизировать,
+        # а CI-проверка diff не даст ему разойтись с текстом.
+        Toc   = $true
     },
     [pscustomobject]@{
         Kind  = 'client'
         Path  = 'installers\client_readme.md'
         Title = '# hermes-disk-search — памятка пользователя'
+        Toc   = $false
     }
 )
 
@@ -109,7 +113,18 @@ foreach ($t in $targets) {
         Write-Host ("[warn] блок docs:{0} в README.md пуст — {1} не пересобран" -f $t.Kind, $t.Path)
         continue
     }
-    $out = $t.Title + $nl + $nl + $note + $nl + $nl + $block.Body + $nl
+    $body = $block.Body
+    $toc = ''
+    if ($t.Toc) {
+        $entries = @()
+        foreach ($line in ($block.Body -split "`r`n|`n")) {
+            if ($line -match '^##\s+(\d+\..+?)\s*$') { $entries += $Matches[1] }
+        }
+        if ($entries.Count -gt 0) {
+            $toc = '## Содержание' + $nl + $nl + (($entries -join $nl)) + $nl + $nl
+        }
+    }
+    $out = $t.Title + $nl + $nl + $note + $nl + $nl + $toc + $body + $nl
     $state = 'записан'
     if (Test-Path -LiteralPath $dst) {
         $old = [IO.File]::ReadAllText($dst, $enc)
