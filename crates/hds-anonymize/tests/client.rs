@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hds_anonymize::error::ErrorKind;
-use hds_anonymize::{discover_python, Client, ClientConfig};
+use hds_anonymize::{discover_python, Client, ClientConfig, GpuMode, Settings};
+use hds_core::config::Config;
 
 fn mock_cfg() -> Option<ClientConfig> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -273,5 +274,31 @@ fn unknown_path_inspect_maps_internal_error() {
     assert_eq!(err.kind, ErrorKind::Internal);
     let hello = client.hello().unwrap();
     assert_eq!(hello.protocol, 1, "после ошибки воркер жив");
+    client.shutdown();
+}
+
+/// R2: путь зеркала/шлюза поднимает воркер через `spawn_zone`. При
+/// `anonymize.gpu: auto` (по умолчанию) аренды нет — CPU, и это не ошибка;
+/// `--gpu-mem-limit-mb` воркеру не уходит (проверяется на аргументах
+/// `worker_args_for` в `tests/settings.rs`).
+#[test]
+fn spawn_zone_default_is_cpu_without_lease() {
+    let cfg = match mock_cfg() {
+        Some(c) => c,
+        None => return,
+    };
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let settings = Settings::from_config(&Config::Null);
+    let (client, gpu) =
+        Client::spawn_zone(cfg, &settings, &root).expect("mock-воркер должен запуститься");
+    assert_eq!(gpu, GpuMode::CpuByConfig);
+    assert_eq!(client.gpu_mode(), &GpuMode::CpuByConfig);
+    assert!(!client.has_lease(), "при gpu: auto аренда зоне не нужна");
+    assert!(gpu.note().is_none(), "фолбэка не было — журнал молчит");
+    assert_eq!(gpu.device(), "cpu");
+    assert_eq!(gpu.gpu_mem_limit_mb(), 0);
+
+    // `--device cpu` реально ушёл воркеру: mock-воркер игнорирует argv, поэтому
+    // проверяем состояние клиента и отсутствие лимита VRAM.
     client.shutdown();
 }

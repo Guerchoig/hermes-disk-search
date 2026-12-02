@@ -169,3 +169,78 @@ fn relative_paths_resolve_against_root() {
 }
 
 use std::path::Path;
+
+#[test]
+fn models_search_order_and_machine_fallback() {
+    // Порядок кандидатов: машинный каталог установщика -> общий %APPDATA% -> <root>/models.
+    let root = Path::new("D:/hds");
+    let machine = PathBuf::from("C:/ProgramData/hermes-disk-search/models");
+    let shared = PathBuf::from("C:/Users/u/AppData/Roaming/OpenResearchTools/models");
+    let c = hds_anonymize::settings::models_candidates(
+        root,
+        Some(machine.clone()),
+        Some(shared.clone()),
+    );
+    assert_eq!(c.len(), 3, "{c:?}");
+    assert_eq!(c[0], machine.join("anonymize"));
+    assert_eq!(c[1], shared.join("anonymize"));
+    assert_eq!(c[2], root.join("models").join("anonymize"));
+
+    // Явный HDS_MODELS_DIR сильнее всего и отдаётся даже пустым (как у установщика).
+    let explicit = hds_anonymize::settings::models_dir_with(
+        root,
+        Some("E:/models"),
+        Some(machine.clone()),
+        Some(shared.clone()),
+    );
+    assert_eq!(explicit, PathBuf::from("E:/models").join("anonymize"));
+
+    // Пустое значение переменной — как «не задана»: работает поиск по кандидатам.
+    // (Машинные каталоги здесь не передаём: на рабочей машине модели могут быть
+    //  уже скачаны установщиком, и тест стал бы машино-зависимым.)
+    let blank = hds_anonymize::settings::models_dir_with(root, Some("   "), None, None);
+    assert_eq!(blank, root.join("models").join("anonymize"));
+}
+
+#[test]
+fn pick_models_dir_finds_first_non_empty_candidate() {
+    let base = std::env::temp_dir().join(format!("hds-anon-models-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let empty = base.join("empty").join("anonymize");
+    let filled = base.join("machine").join("anonymize");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(filled.join("hf-home")).unwrap();
+    let root = base.join("root");
+
+    let picked =
+        hds_anonymize::settings::models_candidates(&root, Some(base.join("machine")), None);
+    assert_eq!(
+        hds_anonymize::settings::pick_models_dir(&picked),
+        filled,
+        "машинный каталог с весами должен победить <root>/models"
+    );
+
+    // Ни в одном кандидате моделей нет — возвращается последний (<root>/models/anonymize).
+    let none = hds_anonymize::settings::models_candidates(&root, None, None);
+    assert_eq!(
+        hds_anonymize::settings::pick_models_dir(&none),
+        root.join("models").join("anonymize")
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn gpu_key_accepts_zone_and_rejects_garbage() {
+    let zone = Settings::from_config(&cfg("anonymize:\n  gpu: zone\n"));
+    assert_eq!(zone.gpu, "zone");
+    assert!(zone.zone_uses_gpu(), "zone — аренда и в долгоживущих путях");
+    // `auto`/`off` — зона на CPU (прежнее поведение)
+    assert!(!Settings::from_config(&Config::Null).zone_uses_gpu());
+    assert!(!Settings::from_config(&cfg("anonymize:\n  gpu: off\n")).zone_uses_gpu());
+    // мусор — notice и безопасный auto
+    let bad = Settings::from_config(&cfg("anonymize:\n  gpu: turbo\n"));
+    assert_eq!(bad.gpu, "auto");
+    assert!(bad.notices.iter().any(|n| n.contains("anonymize.gpu")));
+}
+
+use std::path::PathBuf;

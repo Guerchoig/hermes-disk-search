@@ -7,3 +7,12 @@ shortcuts/macos/HermesDiskSearchIndex.app/Contents/MacOS/run_index text eol=lf
 *.yaml text eol=lf
 # Патчи движка (engine-patch/*.patch) должны храниться с LF — их применяет `git apply`
 *.patch text eol=lf
+
+# Остальной текст — CRLF: продукт поставляется только для Windows, а `cargo fmt`
+# и редакторы иначе оставляют рабочие копии в LF, и каждое обращение к git пишет
+# «LF will be replaced by CRLF». Правило задано явно, чтобы результат не зависел
+# от локального core.autocrlf.
+* text=auto
+*.rs    text eol=crlf
+*.ps1   text eol=crlf
+*.cmd   text eol=crlf

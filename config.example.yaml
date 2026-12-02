@@ -62,9 +62,17 @@ db_path: 'index.db'
 # проектом индекса с тем же именем (TR-4.1). Служебные `agent-config` и
 # `agent-state` исключены неявно, страница настроек показывает «корни заданы
 # агентом» и не даёт их менять.
-# Порядок перехода: включить режим → `hds agent init` (сброс индекса и первичное
-# построение, TR-4.2) → `hds agent token P0001` (токен маршрута /mcp/agent/P0001).
-# Внимание: прежний индекс (по index.roots) при этом удаляется (D9).
+# Порядок включения (важен именно такой — сверено с кодом):
+#   1) сюда enabled/root (секции `agent:` в новом config.yaml нет, её создаёт
+#      install_privacy_zone.ps1 или правка вручную);
+#   2) `hds agent project add P0001 --name … --path …` — реестр, без каталогов;
+#   3) `hds agent sync --project P0001 --once` — создаёт P0001\workspace;
+#   4) `hds agent init` — сброс индекса и первичное построение (TR-4.2): УДАЛЯЕТ
+#      прежний index.db (D9);
+#   5) `hds agent token P0001` — токен маршрута /mcp/agent/P0001 (нужен только при
+#      agent.mcp.disk_search.enabled: true).
+# Всё перечисленное делает `install_privacy_zone.ps1` (флаг -DryRun — только план).
+# Внимание: прежний индекс (по index.roots) при переходе удаляется (D9).
 agent:
   enabled: false            # true — поиск только по анонимной зоне
   root: 'D:\hds-anon'       # корень зоны: P0001\workspace, P0001\agent-config, …
@@ -453,7 +461,9 @@ auto_transcribe:
   source_disposal: delete     # после УСПЕХА: delete (удалять исходник) | keep | move
   source_disposal_dir: ''     # для source_disposal: move — каталог архива
   # --- объединение с индексацией (§7 плана) ---
-  index_outputs: false        # устарел (legacy): выходы конвейера в индекс НЕ кладутся (§8.1)
+  index_outputs: false        # не используется кодом (ключ читается, но ни на что не влияет):
+                              # выходы конвейера исключаются из индексации неявно
+                              # (auto_transcribe.inbox_dir/out_dir/state_dir, §8.1)
   pause_indexing: true        # на время задания ставить index.pause (выше индексации)
   # --- кто и как запускает конвейер ---
   # desktop: задача Планировщика `HermesDiskSearchTranscribe` (`hds transcribe-watch`,
@@ -474,13 +484,20 @@ anonymize:
   output_dir: 'data/anonymized'          # выходной каталог (из индексации исключается неявно)
   db_path: 'data/anonymize.db'           # SQLite токенов (WAL); Rust к БД не обращается
   model: 'knowledgator/gliner-pii-large-v1.0'
+  # Каталог моделей задаётся не здесь: воркер получает его аргументом. Порядок
+  # поиска — HDS_MODELS_DIR\anonymize → %ProgramData%\hermes-disk-search\models\anonymize
+  # (по умолчанию сюда качает installers\fetch_anonymize_models.ps1) →
+  # %APPDATA%\OpenResearchTools\models\anonymize → <папка установки>\models\anonymize.
   threshold: 0.3                         # как в anonymizer_proxy (НЕ 0.5)
   max_input_chars: 1500                  # окно модели; длинный текст — чанки с перекрытием
   chunk_overlap: 200
   timeout_sec: 300                       # таймаут NER-вызова
   natasha: true                          # второй движок (navec/slovnet/pymorphy2)
   max_file_mb: 200                       # гиганты пропускаются с warning
-  gpu: auto                              # auto = lease у llm_host, иначе CPU; off = всегда CPU
+  gpu: auto                              # auto — аренда видеопамяти у службы моделей для актов
+                                         # карточки/`hds anon` (зеркало и чат зоны — на CPU);
+                                         # zone — то же плюс аренда в зеркале (hds agent sync) и
+                                         # в шлюзе вкладки «Агент»; off — всегда CPU
   llm_host_url: 'http://127.0.0.1:8010'  # порт роли chat (lease /internal/anon/*)
   lease_timeout_sec: 120                 # ожидание занятого chat-сеанса
   gpu_reserve_mb: 2048                   # NVML-резерв GLiNER (модель ~1 ГБ + активации)

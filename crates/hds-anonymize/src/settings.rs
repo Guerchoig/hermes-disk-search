@@ -28,14 +28,98 @@ fn flag(cfg: &Config, key: &str, default: bool) -> bool {
     dig(cfg, key).and_then(|v| v.as_bool()).unwrap_or(default)
 }
 
-/// Каталог моделей: `HDS_MODELS_DIR` → `<dir>/anonymize`; иначе `<root>/models/anonymize`.
-pub fn models_dir(root: &Path) -> PathBuf {
-    if let Ok(dir) = std::env::var("HDS_MODELS_DIR") {
-        if !dir.is_empty() {
-            return PathBuf::from(dir).join("anonymize");
+/// Есть ли в каталоге следы моделей анонимизации.
+///
+/// Раскладка `fetch_anonymize_models.ps1`: `<ModelsDir>\anonymize\hf-home\…`
+/// (HF-кэш GLiNER) и тарболы Natasha/Slovnet рядом. Манифест
+/// `anonymize-models.json` лежит на уровень выше и признаком не считается.
+fn has_models(dir: &Path) -> bool {
+    dir.join("hf-home").is_dir()
+        || dir.join("avec_news_v1_1B_250K_300d_100q.tar").is_file()
+        || dir.join("slovnet_ner_news_v1.tar").is_file()
+}
+
+/// Машинный каталог моделей установщика: `%ProgramData%\hermes-disk-search\models`.
+///
+/// Именно сюда `fetch_anonymize_models.ps1` качает модели, когда `HDS_MODELS_DIR`
+/// не задан (см. `$env:ProgramData` в его `param`-блоке).
+pub fn machine_models_root() -> Option<PathBuf> {
+    hds_core::config::system_state_dir().map(|d| d.join("models"))
+}
+
+/// Общий набор моделей движка (`%APPDATA%\OpenResearchTools\models`).
+///
+/// Тем же каталогом пользуются установщики транскрибации/диаризации, поэтому
+/// модели анонимизации могут лежать и здесь (общий кэш машины).
+pub fn shared_models_root() -> Option<PathBuf> {
+    let dir = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
+    Some(PathBuf::from(dir).join("OpenResearchTools").join("models"))
+}
+
+/// Кандидаты каталога моделей в порядке приоритета: машинный каталог
+/// установщика → общий `%APPDATA%` → `<root>/models` (последний — фолбэк).
+pub fn models_candidates(
+    root: &Path,
+    machine: Option<PathBuf>,
+    shared: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for base in [machine, shared].into_iter().flatten() {
+        let dir = base.join("anonymize");
+        if !out.contains(&dir) {
+            out.push(dir);
         }
     }
-    root.join("models").join("anonymize")
+    out.push(root.join("models").join("anonymize"));
+    out
+}
+
+/// Первый кандидат, в котором действительно есть модели; иначе — последний.
+pub fn pick_models_dir(candidates: &[PathBuf]) -> PathBuf {
+    for dir in candidates {
+        if has_models(dir) {
+            return dir.clone();
+        }
+    }
+    candidates
+        .last()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("models").join("anonymize"))
+}
+
+/// Каталог моделей анонимизации.
+///
+/// Порядок:
+/// 1. `HDS_MODELS_DIR` — явное указание, отдаётся как есть (`<dir>/anonymize`),
+///    даже если он пуст: так ведут себя установщики и стенды;
+/// 2. машинный каталог установщика `%ProgramData%\hermes-disk-search\models`;
+/// 3. общий `%APPDATA%\OpenResearchTools\models`;
+/// 4. `<root>/models/anonymize` — раскладка разработчика/`-ModelsDir <установка>\models`.
+///
+/// До этой правки Rust смотрел только пункты 1 и 4, поэтому модели, скачанные
+/// установщиком «по умолчанию» (ProgramData), не находились, и `hds anon check`
+/// писал `model_missing` при живых весах.
+pub fn models_dir(root: &Path) -> PathBuf {
+    let explicit = std::env::var("HDS_MODELS_DIR").ok();
+    models_dir_with(
+        root,
+        explicit.as_deref(),
+        machine_models_root(),
+        shared_models_root(),
+    )
+}
+
+/// [`models_dir`] с явными входами (тесты без глобальных переменных окружения).
+pub fn models_dir_with(
+    root: &Path,
+    explicit: Option<&str>,
+    machine: Option<PathBuf>,
+    shared: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(dir) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(dir).join("anonymize");
+    }
+    pick_models_dir(&models_candidates(root, machine, shared))
 }
 
 /// Настройки анонимизации, собранные из конфига.
@@ -55,8 +139,9 @@ pub struct Settings {
     pub natasha: bool,
     /// Пропуск гигантов с warning (§2.6).
     pub max_file_mb: i64,
-    /// `anonymize.gpu: auto|off` — в P3 `auto` берёт lease у `llm_host`
-    /// (fallback CPU при недоступности/отказе), `off` — всегда CPU.
+    /// `anonymize.gpu: auto|off|zone` — аренда GPU у `llm_host` (P3):
+    /// `auto` — короткие акты (карточка, `hds anon`), зона на CPU; `zone` —
+    /// ещё и долгоживущие пути (зеркало, шлюз вкладки); `off` — всегда CPU.
     pub gpu: String,
     /// `anonymize.llm_host_url` — куда ходить за lease (порт роли `chat`).
     pub llm_host_url: String,
@@ -100,6 +185,21 @@ impl Settings {
                 "anonymize.max_input_chars={max_input_chars} < 200 — используется 1500"
             ));
         }
+        // `anonymize.gpu`: off | auto | zone. `zone` = брать аренду и в
+        // долгоживущих путях (зеркало и шлюз вкладки «Агент»), см.
+        // `Client::spawn_zone`; неизвестное значение — безопасный `auto`.
+        let gpu = {
+            let value = text(cfg, "anonymize.gpu", "auto").to_lowercase();
+            match value.as_str() {
+                "auto" | "off" | "zone" => value,
+                _ => {
+                    notices.push(format!(
+                        "anonymize.gpu={value} — используется auto (off | auto | zone)"
+                    ));
+                    "auto".to_string()
+                }
+            }
+        };
         Settings {
             output_dir: text(cfg, "anonymize.output_dir", "data/anonymized"),
             db_path: text(cfg, "anonymize.db_path", "data/anonymize.db"),
@@ -118,7 +218,7 @@ impl Settings {
             timeout_sec,
             natasha: flag(cfg, "anonymize.natasha", true),
             max_file_mb: integer(cfg, "anonymize.max_file_mb", 200),
-            gpu: text(cfg, "anonymize.gpu", "auto"),
+            gpu,
             llm_host_url: text(
                 cfg,
                 "anonymize.llm_host_url",
@@ -169,6 +269,16 @@ impl Settings {
         } else {
             root.join(p)
         }
+    }
+
+    /// Брать ли аренду GPU в долгоживущих путях — зеркале (`hds agent sync`) и
+    /// шлюзе вкладки «Агент» (`Client::spawn_zone`).
+    ///
+    /// Только `anonymize.gpu: zone`. При `auto` (по умолчанию) аренда остаётся
+    /// коротким актам карточки/CLI: воркер в фоне живёт вместе с процессом, а
+    /// аренда держит VRAM — локальный чат/RAG ждал бы карту всё это время.
+    pub fn zone_uses_gpu(&self) -> bool {
+        self.gpu.eq_ignore_ascii_case("zone")
     }
 
     /// Аргументы воркера (в `WorkerConfig.extra_args`, §3: параметры —

@@ -767,8 +767,8 @@ impl AgentApi {
         if let Some(client) = guard.as_ref() {
             return Ok(Arc::clone(client));
         }
-        let client =
-            run::open_client_at(cfg, state_dir, &self.root).map_err(|e| ApiError::new(503, e))?;
+        let client = run::open_client_zone_at(cfg, state_dir, &self.root)
+            .map_err(|e| ApiError::new(503, e))?;
         *guard = Some(Arc::clone(&client));
         Ok(client)
     }

@@ -36,13 +36,19 @@ pub fn anonymizer_factory(
         let mut client_cfg = hds_anonymize::ClientConfig::new(&python, &root);
         client_cfg.idle_timeout = Duration::from_secs(anon.idle_timeout_sec.max(1));
         client_cfg.request_timeout = Duration::from_secs(anon.request_timeout_sec.max(60));
-        client_cfg.extra_args = anon.worker_args(&root);
         if let Some(script) = std::env::var_os("HDS_ANONYMIZE_WORKER") {
             if !script.is_empty() {
                 client_cfg.script = Some(PathBuf::from(script));
             }
         }
-        hds_anonymize::Client::spawn(client_cfg).map_err(|e| MirrorError::Anonymizer(e.to_string()))
+        // R2: устройство берётся из `anonymize.gpu` (при `zone` — аренда GPU
+        // живёт вместе с воркером демона), а не жёстким CPU.
+        let (client, gpu) = hds_anonymize::Client::spawn_zone(client_cfg, &anon, &root)
+            .map_err(|e| MirrorError::Anonymizer(e.to_string()))?;
+        if let Some(note) = gpu.note() {
+            eprintln!("[anon] {note}");
+        }
+        Ok(client)
     }
 }
 

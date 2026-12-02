@@ -483,20 +483,41 @@ pub fn build_filter(
 ///
 /// `HDS_ANONYMIZE_WORKER` подменяет скрипт воркера: диагностика и тесты
 /// (стенд проверяет проводку на mock-воркере, не поднимая NER-модели).
+///
+/// Устройство: `anonymize.gpu: zone` → аренда GPU (см.
+/// [`hds_anonymize::Client::spawn_zone`]), иначе CPU.
 pub fn open_client(
     cfg: &Config,
     plan: &RunPlan,
     root: &Path,
 ) -> Result<Arc<Mutex<Client>>, String> {
-    open_client_at(cfg, &plan.state_dir, root)
+    open_client_impl(cfg, &plan.state_dir, root, true)
 }
 
-/// То же по каталогу состояния: `history clear` и вкладка не собирают сессию
-/// целиком (провайдер и модель для очистки истории не нужны).
+/// Клиент для операций без NER (очистка истории, деанонимизация файлов):
+/// всегда CPU — аренда GPU здесь только отняла бы карту у других ролей.
 pub fn open_client_at(
     cfg: &Config,
     state_dir: &Path,
     root: &Path,
+) -> Result<Arc<Mutex<Client>>, String> {
+    open_client_impl(cfg, state_dir, root, false)
+}
+
+/// Клиент для хода агента во вкладке «Агент»: учитывает `anonymize.gpu: zone`.
+pub fn open_client_zone_at(
+    cfg: &Config,
+    state_dir: &Path,
+    root: &Path,
+) -> Result<Arc<Mutex<Client>>, String> {
+    open_client_impl(cfg, state_dir, root, true)
+}
+
+fn open_client_impl(
+    cfg: &Config,
+    state_dir: &Path,
+    root: &Path,
+    zone_gpu: bool,
 ) -> Result<Arc<Mutex<Client>>, String> {
     let anonymize = AnonSettings::from_config(cfg);
     let Some(python) = hds_anonymize::discover_python(root) else {
@@ -512,6 +533,14 @@ pub fn open_client_at(
         if !script.is_empty() {
             client_cfg.script = Some(PathBuf::from(script));
         }
+    }
+    if zone_gpu {
+        let (client, gpu) = Client::spawn_zone(client_cfg, &anonymize, root)
+            .map_err(|e| format!("воркер анонимизации: {e}"))?;
+        if let Some(note) = gpu.note() {
+            eprintln!("[anon] {note}");
+        }
+        return Ok(Arc::new(Mutex::new(client)));
     }
     Client::spawn(client_cfg)
         .map(|client| Arc::new(Mutex::new(client)))

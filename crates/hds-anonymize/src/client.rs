@@ -12,6 +12,7 @@ use hds_extract::{Worker, WorkerConfig};
 use serde_json::json;
 
 use crate::error::{from_transport, AnonymizeError, ErrorKind};
+use crate::lease::{self, LeaseGrant};
 use crate::protocol::{
     anonymize_from, deanonymize_from, hello_from, image_from, inspect_from, label_from,
     merge_outcome_from, office_from, out_path, project_labels_from, snapshot_from, text_from,
@@ -19,6 +20,7 @@ use crate::protocol::{
     InspectResult, LabelForValue, MergeOutcome, Mode, OfficeResult, ProjectLabels, Snapshot,
     TextImageResult, TextResult, UnmergeOutcome, WarmupResult,
 };
+use crate::settings::Settings;
 
 /// Параметры запуска воркера (§2.6: RPC на файл до 600 с, idle 60 с).
 #[derive(Debug, Clone)]
@@ -91,6 +93,60 @@ pub fn discover_python(root: &Path) -> Option<PathBuf> {
 /// Запущенный воркер анонимизации.
 pub struct Client {
     worker: Worker,
+    /// Аренда GPU (P3): пока клиент жив, `/internal/anon/exit` не отправляется.
+    /// `None` — CPU (по настройке `gpu: off` или аренда не выдана).
+    lease: Option<LeaseGrant>,
+    /// Чем закончилась попытка взять GPU — для журнала демона/вкладки.
+    gpu: GpuMode,
+}
+
+/// Режим устройства воркера: чем закончилась попытка аренды GPU.
+///
+/// Отличается от CLI (`hds anon …`) политикой отказа: акт пользователя на
+/// занятой карте **отклоняется** (`gpu_busy`, повтор решает человек), а
+/// фоновые пути — зеркало (`hds agent sync`) и шлюз вкладки «Агент» — на CPU
+/// **переходят**: иначе занятый чат-сеанс останавливал бы обработку файлов и
+/// реплик.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpuMode {
+    /// `--device cuda` + лимит ORT из аренды (`gpu_mem_limit_mb`).
+    Cuda { gpu_mem_limit_mb: u64 },
+    /// `anonymize.gpu: off` — CPU по настройке.
+    CpuByConfig,
+    /// Аренда не выдана (хост недоступен, карта занята, ожидание истекло) — CPU.
+    CpuFallback(String),
+}
+
+impl GpuMode {
+    /// Значение `--device` для воркера.
+    pub fn device(&self) -> &'static str {
+        match self {
+            GpuMode::Cuda { .. } => "cuda",
+            GpuMode::CpuByConfig | GpuMode::CpuFallback(_) => "cpu",
+        }
+    }
+
+    /// Лимит VRAM для ONNX Runtime (`0` — не выставлять).
+    pub fn gpu_mem_limit_mb(&self) -> u64 {
+        match self {
+            GpuMode::Cuda { gpu_mem_limit_mb } => *gpu_mem_limit_mb,
+            GpuMode::CpuByConfig | GpuMode::CpuFallback(_) => 0,
+        }
+    }
+
+    /// Строка для журнала: `None`, когда всё по настройке (CUDA выдана / CPU по
+    /// `gpu: off`); при фолбэке — причина.
+    pub fn note(&self) -> Option<String> {
+        match self {
+            GpuMode::Cuda { gpu_mem_limit_mb } => Some(format!(
+                "lease 'anon' выдан: GLiNER на GPU ({gpu_mem_limit_mb} МиБ)"
+            )),
+            GpuMode::CpuByConfig => None,
+            GpuMode::CpuFallback(reason) => Some(format!(
+                "lease не выдан ({reason}) — GLiNER на CPU (fallback)"
+            )),
+        }
+    }
 }
 
 impl Client {
@@ -126,7 +182,71 @@ impl Client {
                 ),
             ));
         }
-        Ok(Client { worker })
+        Ok(Client {
+            worker,
+            lease: None,
+            gpu: GpuMode::CpuByConfig,
+        })
+    }
+
+    /// Поднять воркер для долгоживущего пути — зеркала (`hds agent sync`) и
+    /// шлюза вкладки «Агент» (`hds ui`).
+    ///
+    /// **Аренда здесь только по явному `anonymize.gpu: zone`.** Причина: воркер
+    /// в этих путях живёт вместе с процессом (демон зеркала — постоянно, UI — до
+    /// `agent.idle_unload_min`), а аренда держит VRAM всё это время: локальный
+    /// чат/RAG (`ask_my_files`) тогда ждёт освобождения карты. Значения `auto`
+    /// (по умолчанию) и `off` оставляют прежнее поведение — CPU; `zone` включает
+    /// `--device cuda --gpu-mem-limit-mb N` и держит аренду, пока клиент жив
+    /// (`Drop` шлёт `/internal/anon/exit`).
+    ///
+    /// Отказ аренды в этих путях — **не ошибка**: причина попадает в
+    /// [`GpuMode::CpuFallback`], акт идёт на CPU (фоновые процессы не должны
+    /// падать из-за занятой карты, в отличие от `hds anon`, где `gpu_busy`
+    /// отклоняет акт).
+    ///
+    /// Ответ хоста ждём не дольше 10 с: бюджет ожидания занятого чат-сеанса
+    /// держит сам `llm_host`, а первый ход вкладки не должен ждать его целиком.
+    pub fn spawn_zone(
+        mut cfg: ClientConfig,
+        settings: &Settings,
+        root: &Path,
+    ) -> Result<(Client, GpuMode), AnonymizeError> {
+        let mut grant: Option<LeaseGrant> = None;
+        let gpu = if !settings.zone_uses_gpu() {
+            GpuMode::CpuByConfig
+        } else {
+            match lease::acquire(
+                &settings.llm_host_url,
+                settings.lease_timeout_sec,
+                settings.gpu_reserve_mb,
+                Duration::from_secs(10),
+            ) {
+                Ok(g) => {
+                    let gpu = GpuMode::Cuda {
+                        gpu_mem_limit_mb: g.gpu_mem_limit_mb,
+                    };
+                    grant = Some(g);
+                    gpu
+                }
+                Err(e) => GpuMode::CpuFallback(e.message()),
+            }
+        };
+        cfg.extra_args = settings.worker_args_for(root, gpu.device(), gpu.gpu_mem_limit_mb());
+        let mut client = Client::spawn(cfg)?;
+        client.lease = grant;
+        client.gpu = gpu.clone();
+        Ok((client, gpu))
+    }
+
+    /// Чем закончилась попытка взять GPU (для журнала).
+    pub fn gpu_mode(&self) -> &GpuMode {
+        &self.gpu
+    }
+
+    /// Держится ли аренда GPU этим клиентом (диагностика/тесты).
+    pub fn has_lease(&self) -> bool {
+        self.lease.is_some()
     }
 
     /// PID процесса (для логов/диагностики).
