@@ -19,7 +19,22 @@ pub const APP_NAME: &str = "disk-search";
 pub const EMB_CONTEXT: i64 = 8192;
 
 /// Разобранный `config.yaml` (в Python — `dict`; здесь `serde_yaml::Value`).
+///
+/// **Типизированный вид** — [`TypedConfig`] (шаг 6 плана): структуры с дефолтами
+/// и проверкой ключей. `Value` остаётся ради совместимости: обращения
+/// `dig(cfg, "…")` по всему коду переписываются постепенно, а не одним шагом.
 pub type Config = Value;
+
+pub mod desktop;
+pub mod schema;
+pub mod server;
+
+pub use desktop::DesktopConfig;
+pub use schema::{
+    unknown_top_level, AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig,
+    IndexConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
+};
+pub use server::ServerConfig;
 
 /// Корень проекта (`config.yaml`, `sidecar/`, `models/`...).
 ///
@@ -284,6 +299,75 @@ pub fn profile(cfg: &Config) -> Profile {
     }
 }
 
+/// Типизированный конфиг по профилю (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 6»,
+/// §2.3 паттерн 2).
+///
+/// Даёт компилятору имена секций вместо строковых ключей и собирает дефолты в
+/// одном месте ([`schema`]). `Config = Value` и [`dig`] при этом сохраняются:
+/// переход вызовов `dig(...)` на типизированный вид идёт по шагам, а не разом.
+#[derive(Debug, Clone)]
+pub enum TypedConfig {
+    /// Desktop-профиль: общие секции + `agent` + `anonymize`.
+    Desktop(DesktopConfig),
+    /// Server-профиль: общие секции + `access` + `audit`/`queue`/`rate_limit`.
+    Server(ServerConfig),
+}
+
+impl TypedConfig {
+    /// Разобрать уже загруженный YAML по профилю (`profile:`).
+    ///
+    /// Незнакомые секции игнорируются (конфиг эволюционирует), а ошибки типов —
+    /// например `index.roots: [{path: 5}]` — возвращаются как [`CoreError::Other`]
+    /// с причиной, а не тихо превращаются в «пусто».
+    pub fn from_value(cfg: &Config) -> Result<Self> {
+        match profile(cfg) {
+            Profile::Server => serde_yaml::from_value::<ServerConfig>(cfg.clone())
+                .map(TypedConfig::Server)
+                .map_err(|e| CoreError::Other(format!("config (server): {e}"))),
+            Profile::Desktop => serde_yaml::from_value::<DesktopConfig>(cfg.clone())
+                .map(TypedConfig::Desktop)
+                .map_err(|e| CoreError::Other(format!("config (desktop): {e}"))),
+        }
+    }
+
+    /// Загрузить `config.yaml` (как [`load`]) и разобрать типизированно.
+    pub fn load() -> Result<Self> {
+        Self::from_value(&load()?)
+    }
+
+    /// Профиль этого вида.
+    pub fn profile(&self) -> Profile {
+        match self {
+            TypedConfig::Desktop(c) => c.profile(),
+            TypedConfig::Server(c) => c.profile(),
+        }
+    }
+
+    /// `db_path` из конфига (`None` — дефолт `index.db` в `state_dir`).
+    pub fn db_path(&self) -> Option<&str> {
+        match self {
+            TypedConfig::Desktop(c) => c.db_path.as_deref(),
+            TypedConfig::Server(c) => c.db_path.as_deref(),
+        }
+    }
+
+    /// Секция `index:` (общая для обоих профилей).
+    pub fn index(&self) -> &IndexConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.index,
+            TypedConfig::Server(c) => &c.index,
+        }
+    }
+
+    /// Секция `db:` (общая для обоих профилей).
+    pub fn db(&self) -> &DbConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.db,
+            TypedConfig::Server(c) => &c.db,
+        }
+    }
+}
+
 /// Дефолт `db.busy_timeout_ms` (ожидание блокировки SQLite) по профилю (M4 §3.4).
 ///
 /// `server` — 5000 мс (читатель не должен висеть на писателе дольше SLA-бюджета);
@@ -402,6 +486,154 @@ pub fn replace_file_opts(src: &Path, dst: &Path, attempts: u32, delay: Duration)
 
 fn is_permission(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::PermissionDenied
+}
+
+#[cfg(test)]
+mod typed_tests {
+    use super::*;
+
+    fn yaml(s: &str) -> Config {
+        serde_yaml::from_str(s).expect("yaml")
+    }
+
+    /// Профиль выбирает вариант: по умолчанию desktop, `profile: server` — server.
+    #[test]
+    fn profile_routes_typed_variant() {
+        assert!(matches!(
+            TypedConfig::from_value(&yaml("{}")).expect("cfg"),
+            TypedConfig::Desktop(_)
+        ));
+        assert!(matches!(
+            TypedConfig::from_value(&yaml("profile: server")).expect("cfg"),
+            TypedConfig::Server(_)
+        ));
+    }
+
+    /// Дефолты типизированного вида совпадают с историческими фолбэками `dig(...)`.
+    #[test]
+    fn typed_defaults_match_legacy_helpers() {
+        let empty = yaml("{}");
+        let d = TypedConfig::from_value(&empty).expect("desktop");
+        assert_eq!(
+            d.db().busy_timeout_ms(d.profile()),
+            db_busy_timeout_ms(&empty)
+        );
+        assert_eq!(d.db().journal_mode(), db_journal_mode(&empty));
+        assert_eq!(
+            d.db().read_only_conns(d.profile()),
+            db_read_only_conns(&empty)
+        );
+        assert_eq!(
+            d.db().busy_timeout_ms(d.profile()),
+            30_000,
+            "desktop-дефолт"
+        );
+
+        let srv = yaml("profile: server");
+        let s = TypedConfig::from_value(&srv).expect("server");
+        assert_eq!(
+            s.db().busy_timeout_ms(s.profile()),
+            db_busy_timeout_ms(&srv)
+        );
+        assert_eq!(
+            s.db().read_only_conns(s.profile()),
+            db_read_only_conns(&srv)
+        );
+        assert_eq!(s.db().busy_timeout_ms(s.profile()), 5_000, "server-дефолт");
+        assert!(
+            s.db().read_only_conns(s.profile()),
+            "server читает БД read-only"
+        );
+    }
+
+    /// Явные значения читаются из YAML и нормализуются как раньше.
+    #[test]
+    fn typed_reads_explicit_values() {
+        let cfg = yaml(
+            "profile: server\n\
+             db_path: D:/x/index.db\n\
+             db:\n  busy_timeout_ms: 1234\n  journal_mode: DELETE\n  read_only_conns: false\n\
+             index:\n  clip: false\n\
+             embedding:\n  dim: 768\n\
+             access:\n  enabled: true\n\
+             chat:\n  provider: REMOTE\n  max_context_chars: 9000\n",
+        );
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+        assert_eq!(t.db_path(), Some("D:/x/index.db"));
+        assert_eq!(t.db().busy_timeout_ms(t.profile()), 1234);
+        assert_eq!(t.db().journal_mode(), "DELETE");
+        assert!(!t.db().read_only_conns(t.profile()));
+        assert!(!t.index().clip);
+        match t {
+            TypedConfig::Server(s) => {
+                assert_eq!(s.embedding.dim, 768);
+                assert!(s.access.enabled, "access — только server");
+                assert_eq!(s.chat.provider(), "remote", "провайдер нормализуется");
+                assert_eq!(s.chat.max_context_chars, 9000);
+            }
+            other => panic!("ожидался server, получено {other:?}"),
+        }
+    }
+
+    /// `index.roots` в обеих формах: разбор паритетен `roots::roots_from_cfg`.
+    #[test]
+    fn typed_roots_parse_both_forms_and_match_legacy() {
+        let cfg = yaml(
+            "index:\n  roots:\n    - \"E:\\\\Archive\"\n\
+             \x20   - { path: \"D:\\\\Work\\\\Sales\", project: \"Sales\" }\n",
+        );
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+        let entries = &t.index().roots;
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        assert_eq!(entries[0].path(), "E:\\Archive");
+        assert_eq!(entries[0].project(), None, "проект по умолчанию — из пути");
+        assert_eq!(entries[1].project(), Some("Sales"));
+
+        let legacy = crate::roots::roots_from_cfg(&cfg);
+        assert_eq!(legacy.len(), entries.len());
+        for (l, e) in legacy.iter().zip(entries.iter()) {
+            assert_eq!(l.path, e.path());
+        }
+        assert_eq!(legacy[1].project, "Sales", "явный проект доезжает как есть");
+    }
+
+    /// `agent` — только desktop; в server-конфиге секция не ломает разбор.
+    #[test]
+    fn typed_desktop_has_agent_server_ignores_it() {
+        let d = TypedConfig::from_value(&yaml("agent:\n  enabled: true\n  root: D:/zone\n"))
+            .expect("desktop");
+        match d {
+            TypedConfig::Desktop(c) => {
+                let a = c.agent.expect("agent");
+                assert!(a.enabled);
+                assert_eq!(a.root.as_deref(), Some("D:/zone"));
+            }
+            other => panic!("ожидался desktop, получено {other:?}"),
+        }
+        let s = TypedConfig::from_value(&yaml("profile: server\nagent:\n  enabled: true\n"))
+            .expect("server");
+        assert!(matches!(s, TypedConfig::Server(_)));
+    }
+
+    /// Опечатка в имени секции видна проверкой ключей верхнего уровня.
+    #[test]
+    fn unknown_top_level_reports_typos() {
+        let cfg = yaml("index:\n  roots: []\nindx:\n  roots: []\n");
+        assert_eq!(unknown_top_level(&cfg), vec!["indx".to_string()]);
+        assert!(unknown_top_level(&yaml("{}")).is_empty());
+    }
+
+    /// Ошибка типа в `index.roots` — ошибка с причиной, а не «пустой список».
+    #[test]
+    fn typed_rejects_bad_root_entry() {
+        let err = TypedConfig::from_value(&yaml("index:\n  roots:\n    - { path: 5 }\n"))
+            .expect_err("должно быть ошибкой");
+        assert!(
+            err.message().contains("config (desktop)"),
+            "{}",
+            err.message()
+        );
+    }
 }
 
 #[cfg(test)]

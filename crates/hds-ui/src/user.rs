@@ -2,7 +2,8 @@
 //! и установка тонкого клиента. Доступен `POST /api/auth/login` → `hds login`.
 //!
 //! Никаких админских данных (конфиг, службы, доступ) здесь нет: страницу
-//! `/ui/user/` и эти API пускает **user-гейт** (`ui_user_gate`) — любой валидный
+//! `/ui/user/` и эти API пускает **user-гейт**
+//! (`middleware::auth::auth_gate` с `GateScope::User`) — любой валидный
 //! токен. Логистика клиента переиспользует `hds_core::client` (те же маршруты,
 //! что раздаёт MCP-сервер: `/mcp/client-install.ps1|sh`, `client-package.zip`).
 

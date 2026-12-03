@@ -4,40 +4,11 @@
 use serde_json::{json, Value};
 
 use crate::schema;
+use crate::scope::Scope;
 use hds_core::access::AuthCtx;
 
 /// Версия протокола MCP, которую объявляем при `initialize`.
 pub const PROTOCOL_VERSION: &str = "2024-11-05";
-
-/// Область инструментов маршрута (TR-4.4).
-///
-/// Обычный `/mcp` — [`Scope::global`]: все инструменты как раньше. Маршрут
-/// агента `/mcp/agent/<P>` — [`Scope::agent`]: только поиск фрагментов и статус
-/// индекса **своего** проекта, без `ask_my_files` и управления индексацией.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Scope {
-    /// Проект анонимной зоны (`P0001`); `None` — обычный маршрут.
-    pub agent_project: Option<String>,
-}
-
-impl Scope {
-    /// Обычный маршрут (desktop/stdio/`/mcp`).
-    pub fn global() -> Scope {
-        Scope::default()
-    }
-
-    /// Маршрут агента проекта `P` (TR-4.3).
-    pub fn agent(project: &str) -> Scope {
-        Scope {
-            agent_project: Some(project.to_string()),
-        }
-    }
-
-    /// Это маршрут агента?
-    pub fn is_agent(&self) -> bool {
-        self.agent_project.is_some()
-    }
-}
 
 /// «Системный промпт» сервера для обычного маршрута (поле `instructions`).
 ///

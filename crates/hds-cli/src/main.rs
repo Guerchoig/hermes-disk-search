@@ -43,7 +43,7 @@ fn usage() -> String {
       \x20              [--access-enabled true|false] [--enable-transcribe]\n\
       \x20              [--media-inbox DIR --media-out DIR --source-disposal delete|keep|move]\n\
       \x20              [--path config.yaml] [--template FILE] [--force] [--print] [--merge-defaults]\n\
-      \x20              (рендер server_config.example.yaml; вызывают установщики)"
+      \x20              (рендер config.example.yaml по профилю; вызывают установщики)"
         .to_string()
 }
 
@@ -179,9 +179,9 @@ fn run(args: &[String]) -> i32 {
             flag_val(rest, "--host"),
             flag_u64(rest, "--port").map(|v| v as u16),
         ),
-        // `config init` — единственный генератор серверного config.yaml: рендер
-        // шаблона `server_config.example.yaml` + проверка YAML + merge дефолтов.
-        // Вызывается установщиками (Windows/macOS), YAML руками они не строят.
+        // `config init` — единственный генератор config.yaml (desktop и server):
+        // рендер единого шаблона `config.example.yaml` по профилю + проверка YAML
+        // + merge дефолтов. Вызывается установщиками, YAML руками они не строят.
         "config" => match rest.first() {
             Some(s) if !s.starts_with("--") => cmd::config::cmd_config(
                 s,

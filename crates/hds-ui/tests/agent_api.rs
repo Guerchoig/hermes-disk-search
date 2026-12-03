@@ -3,6 +3,10 @@
 //! `HDS_CONFIG`/`HDS_ROOT` — глобальные переменные процесса, поэтому тесты идут
 //! под одним мьютексом, каждый со своим временным каталогом.
 
+// Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): маршруты вкладки «Агент» есть
+// только в desktop-сборке — в серверной этот файл не компилируется.
+#![cfg(all(feature = "desktop", not(feature = "server")))]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};

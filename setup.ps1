@@ -235,13 +235,15 @@ if ($workerPython) {
 Step "config.yaml"
 $cfg = Join-Path $root "config.yaml"
 if (-not (Test-Path $cfg)) {
-    $example = Join-Path $root "config.example.yaml"
-    if (Test-Path $example) {
-        Copy-Item $example $cfg -Force
-        Ok "created config.yaml from config.example.yaml"
+    # Single template (`config.example.yaml`) and single generator - the same
+    # `hds config init` the server installers use. A plain copy no longer works:
+    # the template holds both profiles behind markers (# === DESKTOP ONLY ===).
+    & $hdsExe config init --profile desktop --path $cfg
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $cfg)) {
+        Ok "created config.yaml (hds config init --profile desktop)"
         Note "Set index.roots in the web UI (or edit config.yaml)."
     } else {
-        Warn "config.example.yaml not found - create config.yaml manually."
+        Warn "config.yaml was not created (hds config init failed) - create it manually."
     }
 }
 

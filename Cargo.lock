@@ -618,6 +618,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-app"
+version = "0.1.0"
+dependencies = [
+ "hds-agent",
+ "hds-anonymize",
+ "hds-core",
+ "hds-extract",
+ "hds-index",
+ "hds-search",
+ "rusqlite",
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "hds-cli"
 version = "0.1.0"
 dependencies = [
@@ -732,6 +747,7 @@ dependencies = [
 name = "hds-mcp"
 version = "0.1.0"
 dependencies = [
+ "hds-app",
  "hds-core",
  "hds-extract",
  "hds-index",
@@ -777,6 +793,7 @@ version = "0.1.0"
 dependencies = [
  "hds-agent",
  "hds-anonymize",
+ "hds-app",
  "hds-core",
  "hds-extract",
  "hds-index",

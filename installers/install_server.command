@@ -133,7 +133,7 @@ CLIP_DIR="$INSTALL_TARGET/models/clip_onnx"
 
 # The server config is NOT built in this script any more (0.20.6): see config_init()
 # below - both installers call `hds config init`, which renders
-# server_config.example.yaml (one generator, validated as YAML).
+# config.example.yaml (one generator, validated as YAML).
 
 # set_index_key FILE KEY VALUE - set/replace "  KEY: 'VALUE'" in the top-level
 # `index:` section (comments preserved); creates the section when missing.
@@ -149,7 +149,7 @@ set_index_key() {
 }
 
 # `hds config init` - the ONE generator of the server config (Windows and macOS):
-# renders <root>/server_config.example.yaml, validates the result as YAML and, with
+# renders <root>/config.example.yaml, validates the result as YAML and, with
 # --merge-defaults, adds missing defaults (index.exclude_dirs) to an existing config.
 #   config_init <hds> [--path CFG] --print        - render only (--whatif)
 #   config_init <hds> [--path CFG] --merge-defaults
@@ -202,7 +202,7 @@ if [ "$WHATIF" = "yes" ]; then
     if [ -x "$HDS" ]; then
         config_init "$HDS" --path "$CFG" --print
     else
-        echo "[!!] --whatif needs hds to render server_config.example.yaml (not found at $HDS)"
+        echo "[!!] --whatif needs hds to render config.example.yaml (not found at $HDS)"
         exit 1
     fi
     exit 0
@@ -339,7 +339,7 @@ if [ "$FETCH" = "yes" ] && [ "$NOFETCH" != "yes" ]; then
         fetch_one fetch_llm_models.ps1 -RuntimeDir "$LLAMA_DIR"
         fetch_one fetch_whisper_model.ps1 -ModelsDir "$MODELS_DIR"
         fetch_one fetch_diarization_model.ps1 -ModelsDir "$MODELS_DIR"
-        # W6: Nemotron-3 ONNX — the default diarization backend (works on macOS via
+        # W6: Nemotron-3 ONNX вЂ” the default diarization backend (works on macOS via
         # the CoreML/CPU execution providers of ONNX Runtime, W8).
         fetch_one fetch_nemotron3_model.ps1 -ModelsDir "$MODELS_DIR"
         fetch_one fetch_clip_models.ps1 -ModelsDir "$CLIP_DIR"

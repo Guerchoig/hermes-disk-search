@@ -1,4 +1,4 @@
-# install_server.ps1 -- server-profile installer for hermes-disk-search (M2 T4, M8 T1).
+﻿# install_server.ps1 -- server-profile installer for hermes-disk-search (M2 T4, M8 T1).
 #
 # Installs role services (watch | mcp-http | ui | llm-host) that start at boot
 # WITHOUT user logon:
@@ -116,7 +116,7 @@ function Test-IsAdmin {
 }
 
 # The server config is NOT built by this script any more (0.20.6): both installers
-# call `hds config init`, which renders `server_config.example.yaml` - one generator
+# call `hds config init`, which renders `config.example.yaml` - one generator
 # for Windows and macOS, validated as YAML, with `index.exclude_dirs` (system/junk
 # directories) both in a new config and merged into an existing one. The server
 # config is generated from scratch and never inherits the desktop template
@@ -155,7 +155,7 @@ function Set-IndexKey([string]$Path, [string]$Key, [string]$Value) {
 }
 
 # Arguments for `hds config init` (the ONE generator of the server config: it
-# renders <root>\server_config.example.yaml, validates the result as YAML, and with
+# renders <root>\config.example.yaml, validates the result as YAML, and with
 # --merge-defaults adds missing defaults - index.exclude_dirs - to an existing config).
 function Get-ConfigInitArgs {
     $a = @(
@@ -213,7 +213,7 @@ if ($WhatIf) {
     # same generator the real install uses, so WhatIf shows exactly what would be
     # written (no YAML is built in this script any more).
     if (-not (Test-Path $hds)) {
-        Write-Host "[!!] WhatIf needs hds.exe to render server_config.example.yaml (not found at $hds)" -ForegroundColor Red
+        Write-Host "[!!] WhatIf needs hds.exe to render config.example.yaml (not found at $hds)" -ForegroundColor Red
         exit 1
     }
     Invoke-ConfigInit -Exe $hds -Path $cfg -Print | Out-Null

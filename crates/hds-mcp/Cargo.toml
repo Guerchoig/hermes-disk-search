@@ -10,6 +10,9 @@ hds-core = { path = "../hds-core" }
 hds-index = { path = "../hds-index" }
 hds-search = { path = "../hds-search" }
 hds-extract = { path = "../hds-extract" }
+# Шаг 5 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — тонкий слой над
+# `SearchService`, одного экземпляра логики на все интерфейсы.
+hds-app = { path = "../hds-app" }
 rusqlite.workspace = true
 serde_json.workspace = true
 serde.workspace = true

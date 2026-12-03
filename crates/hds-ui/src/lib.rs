@@ -11,11 +11,18 @@
 
 #![forbid(unsafe_code)]
 
+// Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): модули вкладки «Агент» — только
+// desktop-сборка. `server` сильнее `desktop`: в серверной поставке этого кода
+// нет вовсе, вместе с маршрутами (`routes::agent`).
+#[cfg(all(feature = "desktop", not(feature = "server")))]
 pub mod agent;
+#[cfg(all(feature = "desktop", not(feature = "server")))]
 pub mod agent_session;
 pub mod anonymize;
 pub mod config_edit;
+pub mod middleware;
 pub mod page;
+pub mod routes;
 pub mod transcribe;
 pub mod tree;
 pub mod user;
@@ -154,31 +161,14 @@ pub fn index_running() -> bool {
 }
 
 /// `/api/status`: состояние индекса + роли `llm-host` (из фасада `/internal/status`).
+///
+/// Логика — в [`routes::status`]; здесь только контекст процесса и локальный
+/// признак «индексация идёт» (флаг `INDEXING` + heartbeat).
 pub fn status_json() -> Value {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return json!({ "error": e.message() }),
-    };
-    let mut index = json!({ "running": index_running(), "paused": project_root().join("index.pause").exists() });
-    if let Ok(conn) = connect_ro(&cfg) {
-        if let Ok(st) = db::stats(&conn) {
-            index["chunks"] = json!(st.chunks);
-            index["statuses"] = json!(st
-                .by_status
-                .iter()
-                .map(|(k, n)| format!("{}={}", k.clone().unwrap_or_default(), n))
-                .collect::<Vec<_>>()
-                .join(", "));
-            index["kinds"] = json!(st
-                .by_kind
-                .iter()
-                .map(|(k, n)| format!("{}={}", k.clone().unwrap_or_default(), n))
-                .collect::<Vec<_>>()
-                .join(", "));
-            index["errors"] = json!(st.errors.len());
-        }
+    match routes::app_context() {
+        Ok(ctx) => routes::status::status_json(&ctx, index_running()),
+        Err(e) => json!({ "error": e }),
     }
-    json!({ "index": index, "llm_host": llm_host_status(&cfg) })
 }
 
 /// Заголовки запроса, важные для API (CSRF и тела).
@@ -204,36 +194,6 @@ pub struct ReqHeaders {
     pub last_event_id: Option<String>,
 }
 
-/// CSRF-защита POST (аналог `_csrf_ok`): Origin пуст или loopback **и**
-/// (`Content-Type: application/json` **или** заголовок `X-HDS-UI: 1`).
-fn csrf_ok(h: &ReqHeaders, server_mode: bool) -> bool {
-    // M1 T5: в server-режиме запрос уже прошёл Bearer-проверку админа
-    // (`ui_auth_gate`) — reverse-proxy может быть не-loopback, origin не проверяем.
-    if server_mode {
-        return h.content_type.as_deref().is_some() || h.x_hds_ui.as_deref() == Some("1");
-    }
-    let origin_ok = match h.origin.as_deref() {
-        None | Some("") => true,
-        Some(o) => {
-            let lo = o.to_lowercase();
-            lo.starts_with("http://127.0.0.1") || lo.starts_with("http://localhost")
-        }
-    };
-    let ctype_ok = h
-        .content_type
-        .as_deref()
-        .map(|c| {
-            c.split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .eq_ignore_ascii_case("application/json")
-        })
-        .unwrap_or(false);
-    let marker_ok = h.x_hds_ui.as_deref() == Some("1");
-    origin_ok && (ctype_ok || marker_ok)
-}
-
 /// `/api/diagnostics`: полный `hds check` (общий код `hds_index::diag::run_checks`,
 /// тот же, что у `hds check`) плюс состояние резидентного `llm-host`
 /// (владельца портов 8010–8012).
@@ -254,7 +214,7 @@ pub fn diagnostics_json() -> Value {
         .map(|c| json!({ "id": c.id, "status": c.status, "title": c.title, "msg": c.msg, "fix": c.fix }))
         .collect();
 
-    let lh = llm_host_status(&cfg);
+    let lh = routes::status::llm_host_status(&cfg);
     checks.push(json!({
         "id": "llm_host",
         "status": if lh["up"].as_bool() == Some(true) { "ok" } else { "warn" },
@@ -271,119 +231,24 @@ fn config_path_str() -> String {
     hds_core::config::config_path().display().to_string()
 }
 
-fn llm_host_status(cfg: &Config) -> Value {
-    let base = dig(cfg, "chat.base_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://127.0.0.1:8010/v1");
-    let (host, port, _) = match hds_index::embed::split_base(base) {
-        Ok(x) => x,
-        Err(_) => return json!({ "up": false }),
-    };
-    match http::request(
-        &host,
-        port,
-        "GET",
-        "/internal/status",
-        &[],
-        None,
-        std::time::Duration::from_secs(3),
-    ) {
-        Ok(r) if r.status == 200 => {
-            let v = r.json().unwrap_or_else(|_| json!({}));
-            let roles = v
-                .get("lines")
-                .and_then(|l| l.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str())
-                        .filter(|s| {
-                            s.contains("chat") || s.contains("embedding") || s.contains("rerank")
-                        })
-                        .take(3)
-                        .collect::<Vec<_>>()
-                        .join(" | ")
-                })
-                .unwrap_or_default();
-            json!({
-                "up": true,
-                "mode": v.get("mode").cloned().unwrap_or(Value::Null),
-                "pid": v.get("pid").cloned().unwrap_or(Value::Null),
-                "roles": roles,
-            })
-        }
-        _ => json!({ "up": false }),
+/// `/api/search?q=&limit=&kinds=` — `projects` фильтрует выдачу по проектам
+/// токена (R4.3): `None` — без фильтра (админ/десктоп), `Some(&[])` — ничего.
+///
+/// Логика — в [`routes::search`] поверх `hds_app::SearchService`; здесь только
+/// контекст процесса с фильтром проектов этого запроса.
+pub fn search_json(query: &str, limit: i64, kinds: &str, projects: Option<&[String]>) -> Value {
+    match routes::search_service(projects.map(|p| p.to_vec())) {
+        Ok(svc) => routes::search::search_json(&svc, query, limit, kinds),
+        Err(e) => json!({ "error": e }),
     }
 }
 
-/// `/api/search?q=&limit=&kinds=` — `projects` фильтрует выдачу по проектам
-/// токена (R4.3): `None` — без фильтра (админ/десктоп), `Some(&[])` — ничего.
-pub fn search_json(query: &str, limit: i64, kinds: &str, projects: Option<&[String]>) -> Value {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return json!({ "error": e.message() }),
-    };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return json!({ "error": e }),
-    };
-    let emb = Embedder::from_config(&cfg);
-    let side = match sidecar() {
-        Ok(s) => s,
-        Err(e) => return json!({ "error": e }),
-    };
-    let kinds_v: Option<Vec<String>> = {
-        let v: Vec<String> = kinds
-            .split(',')
-            .map(|k| k.trim().to_string())
-            .filter(|k| !k.is_empty())
-            .collect();
-        if v.is_empty() {
-            None
-        } else {
-            Some(v)
-        }
-    };
-    let lim = limit.clamp(1, 30) as usize;
-    let res = hds_search::search(
-        &conn,
-        Some(&emb),
-        &side,
-        &cfg,
-        query,
-        kinds_v.as_deref(),
-        projects,
-        lim,
-    );
-    side.shutdown();
-    Value::Array(
-        res.iter()
-            .map(|r| {
-                let mut v = r.to_json();
-                v["location"] = json!(r.location());
-                v
-            })
-            .collect(),
-    )
-}
-
-/// `/api/ask?q=`.
+/// `/api/ask?q=` — RAG-ответ по содержимому локальных файлов.
 pub fn ask_json(question: &str) -> Value {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return json!({ "error": e.message() }),
-    };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return json!({ "error": e }),
-    };
-    let emb = Embedder::from_config(&cfg);
-    let side = match sidecar() {
-        Ok(s) => s,
-        Err(e) => return json!({ "error": e }),
-    };
-    let out = hds_search::ask(&conn, Some(&emb), &side, &cfg, question, None, 8);
-    side.shutdown();
-    out.to_json()
+    match routes::search_service(None) {
+        Ok(svc) => routes::search::ask_json(&svc, question),
+        Err(e) => json!({ "error": e }),
+    }
 }
 
 /// Управление индексацией (`start`/`stop`/`pause`/`resume`).
@@ -1060,7 +925,7 @@ pub fn chat_model_json() -> Value {
         "dir": dir.display().to_string(),
         "current": current,
         "models": models,
-        "host_up": llm_host_status(&cfg)["up"].as_bool().unwrap_or(false),
+        "host_up": routes::status::llm_host_status(&cfg)["up"].as_bool().unwrap_or(false),
         "warn": warn,
     })
 }
@@ -1602,223 +1467,6 @@ fn spawn_deferred_restart(role: &str) -> bool {
         .is_ok()
 }
 
-/// Конфиг для гейтов UI: `Ok(Some(cfg))` — прочитан, `Ok(None)` — не читается
-/// (десктоп: прежнее поведение «вход свободный»), `Err(reply)` — fail-closed.
-///
-/// M3 T4 (F2): в server-поставке нечитаемый/битый config.yaml молча открывал UI
-/// без токена. Fail-closed: если в системном каталоге состояния лежит конфиг с
-/// `profile: server`, гейт закрывается (401) — безопаснее.
-fn ui_gate_config() -> Result<Option<Config>, Reply> {
-    // Путь фиксируем при старте (см. `gate_config_path`): посторонний
-    // `config.yaml`, появившийся позже, режим больше не переключает.
-    let pinned = gate_config_path();
-    match hds_core::config::load_cached_at(Some(&pinned)) {
-        Ok(c) => Ok(Some(c)),
-        Err(_) => {
-            let sys_cfg = hds_core::config::system_state_dir().map(|d| d.join("config.yaml"));
-            let server_cfg = sys_cfg
-                .filter(|p| p.is_file())
-                .and_then(|p| hds_core::config::load_from(&p).ok())
-                .map(|c| hds_core::config::profile(&c).is_server())
-                .unwrap_or(false);
-            if server_cfg {
-                eprintln!("ui: config.yaml не читается при profile: server — fail-closed (401)");
-                return Err((
-                    401,
-                    "application/json",
-                    json!({ "error": "unauthorized",
-                            "hint": "UI: config unreadable in server profile — fix config.yaml" })
-                    .to_string(),
-                ));
-            }
-            Ok(None) // без конфига — прежнее поведение (desktop)
-        }
-    }
-}
-
-/// Путь конфига для гейтов UI.
-///
-/// Если путь задан явно (`HDS_CONFIG` — так стартуют службы после установщика
-/// 0.20.2 и так работают тесты), берём его как есть. Иначе путь **фиксируется
-/// при первом обращении процесса**: `config_path()` мог бы между запросами
-/// переехать на посторонний файл в корне поставки и «тихо» открыть админский UI
-/// (инцидент 15.10.2026, релиз 0.20.1).
-fn gate_config_path() -> std::path::PathBuf {
-    static PINNED: OnceLock<std::path::PathBuf> = OnceLock::new();
-    if std::env::var_os("HDS_CONFIG").is_some() {
-        return hds_core::config::config_path();
-    }
-    PINNED.get_or_init(hds_core::config::config_path).clone()
-}
-
-/// Включён ли гейт доступа (`access.enabled`).
-fn ui_access_enabled(cfg: &Config) -> bool {
-    dig(cfg, "access.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-}
-
-/// Токен запроса: заголовок `Authorization: Bearer`, иначе `?token=`.
-///
-/// Браузер не может прислать заголовок при навигации, поэтому первый GET `/`
-/// приходит без Authorization: фронтенд (`page.rs`) читает `?token=`, кладёт его
-/// в localStorage и подставляет заголовок для последующих API-запросов. Без
-/// этого `?token=` не срабатывал бы вовсе (гейт отклонял саму страницу).
-fn ui_plain_token(h: &ReqHeaders, query: &str) -> Option<String> {
-    let header_tok = h.authorization.as_deref().and_then(|x| {
-        x.split_once(' ')
-            .filter(|(s, _)| s.eq_ignore_ascii_case("bearer"))
-            .map(|(_, t)| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-    });
-    header_tok.or_else(|| qp(query, "token").filter(|v| !v.is_empty()))
-}
-
-/// Контекст по plain-токену (нет токена / истёк / отозван / отключён → `None`).
-fn ui_token_ctx(
-    cfg: &Config,
-    access_path: Option<&std::path::Path>,
-    plain: Option<&str>,
-) -> Option<hds_core::access::AuthCtx> {
-    let t = plain?;
-    let acc = match access_path {
-        Some(p) => hds_core::access::load_at(p),
-        // F10.4 (M2-ревью): конфиг уже загружен (`cfg`) — путь строим из него,
-        // не парсим config.yaml повторно на каждый запрос.
-        None => hds_core::access::load_at(&hds_core::access::access_path_from(cfg)),
-    };
-    acc.ok()
-        .and_then(|a| hds_core::access::resolve_token(&a, t, access_now_unix()))
-}
-
-/// Аудит отказа доступа (M3 T2 / R4.2): `unauthorized` (нет валидного токена)
-/// или `forbidden` (валидный токен без прав). Пишется только если аудит включён
-/// конфигом — десктоп по умолчанию не пишет.
-fn ui_audit_denied(
-    cfg: &Config,
-    h: &ReqHeaders,
-    method: &str,
-    path: &str,
-    event: &str,
-    user: Option<String>,
-    status: u16,
-) {
-    if let Some(a) = hds_core::audit::Audit::from_config(cfg) {
-        a.record(
-            &hds_core::audit::AuditEvent {
-                ts: 0,
-                event: event.into(),
-                user,
-                ip: h.client_ip.clone().unwrap_or_else(|| "-".into()),
-                method: method.into(),
-                path: path.into(),
-                tool: None,
-                projects: None,
-                token: None,
-                status,
-                ms: 0,
-            }
-            .now(),
-        );
-    }
-}
-
-/// `401` + аудит `unauthorized`.
-fn ui_unauthorized(cfg: &Config, h: &ReqHeaders, method: &str, path: &str, hint: &str) -> Reply {
-    ui_audit_denied(cfg, h, method, path, "unauthorized", None, 401);
-    (
-        401,
-        "application/json",
-        json!({ "error": "unauthorized", "hint": hint }).to_string(),
-    )
-}
-
-/// `403` + аудит `forbidden` (валидный не-админ на админском API — R4.2).
-fn ui_forbidden(cfg: &Config, h: &ReqHeaders, method: &str, path: &str, user: &str) -> Reply {
-    ui_audit_denied(
-        cfg,
-        h,
-        method,
-        path,
-        "forbidden",
-        Some(user.to_string()),
-        403,
-    );
-    (
-        403,
-        "application/json",
-        json!({ "error": "forbidden",
-                "hint": "нужны права администратора (этот раздел — только для админа)",
-                "user": user })
-        .to_string(),
-    )
-}
-
-/// Гейт UI (M1 T5): при `access.enabled` весь админский UI — только для админа.
-///
-/// `access_path` — явный путь (тесты); `None` — `data/access.yaml` по умолчанию.
-/// Возвращает `Some(ctx)` — валидный админ (server-режим), `None` — доступ
-/// выключен (десктоп, вход свободный), `Err` — 401 (нет/невалидный токен) или
-/// 403 (валидный не-админ, R4.2); оба отказа — с аудитом, если он включён.
-fn ui_auth_gate(
-    h: &ReqHeaders,
-    access_path: Option<&std::path::Path>,
-    method: &str,
-    path: &str,
-    query: &str,
-) -> Result<Option<hds_core::access::AuthCtx>, Reply> {
-    let Some(cfg) = ui_gate_config()? else {
-        return Ok(None);
-    };
-    if !ui_access_enabled(&cfg) {
-        return Ok(None);
-    }
-    let plain = ui_plain_token(h, query);
-    let ctx = ui_token_ctx(&cfg, access_path, plain.as_deref());
-    match ctx {
-        Some(c) if c.admin => Ok(Some(c)),
-        Some(c) => Err(ui_forbidden(&cfg, h, method, path, &c.user)),
-        None => Err(ui_unauthorized(
-            &cfg,
-            h,
-            method,
-            path,
-            "UI: Bearer admin token (?token=...)",
-        )),
-    }
-}
-
-/// Пользовательский гейт (R4.2): при `access.enabled` — любой **валидный**
-/// токен (админ или не-админ). Пускает страницу `/ui/user/` и «безопасные» API
-/// (поиск, транскрипты/спикеры) — см. [`is_user_route`].
-///
-/// `None` — доступ выключен (десктоп: вход свободный, как раньше).
-fn ui_user_gate(
-    h: &ReqHeaders,
-    access_path: Option<&std::path::Path>,
-    method: &str,
-    path: &str,
-    query: &str,
-) -> Result<Option<hds_core::access::AuthCtx>, Reply> {
-    let Some(cfg) = ui_gate_config()? else {
-        return Ok(None);
-    };
-    if !ui_access_enabled(&cfg) {
-        return Ok(None);
-    }
-    let plain = ui_plain_token(h, query);
-    match ui_token_ctx(&cfg, access_path, plain.as_deref()) {
-        Some(c) => Ok(Some(c)),
-        None => Err(ui_unauthorized(
-            &cfg,
-            h,
-            method,
-            path,
-            "UI: нужен валидный токен (вход по логину/паролю или ?token=...)",
-        )),
-    }
-}
-
 /// Фильтр проектов из токена (R4.3): админ/десктоп — без фильтра; обычный
 /// пользователь — только его проекты (**пустой список = не видит ничего**).
 fn project_filter(auth: Option<&hds_core::access::AuthCtx>) -> Option<Vec<String>> {
@@ -1898,12 +1546,28 @@ pub fn route_full(
     let (server_mode, ctx) = if is_login {
         (false, None)
     } else if user_route {
-        match ui_user_gate(h, access_path, method, p, query) {
+        // R4.2: кабинет пользователя и «безопасные» API — любой валидный токен.
+        match middleware::auth::auth_gate(
+            middleware::auth::GateScope::User,
+            h,
+            access_path,
+            method,
+            p,
+            query,
+        ) {
             Ok(v) => (v.is_some(), v),
             Err(reply) => return reply,
         }
     } else {
-        match ui_auth_gate(h, access_path, method, p, query) {
+        // Остальной UI и `/api/*` — только админ (нет токена 401, не-админ 403).
+        match middleware::auth::auth_gate(
+            middleware::auth::GateScope::Admin,
+            h,
+            access_path,
+            method,
+            p,
+            query,
+        ) {
             Ok(v) => (v.is_some(), v),
             Err(reply) => return reply,
         }
@@ -1916,6 +1580,15 @@ pub fn route_full(
     let is_admin_op = server_mode && method == "POST" && p.starts_with("/api/") && !user_route;
     let is_user_op = server_mode && method == "POST" && user_route;
     let reply = (|| -> Reply {
+        // Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): маршруты вкладки «Агент»
+        // живут в `routes::agent` и существуют только в desktop-сборке. В
+        // серверной сборке вызова нет — путь провалится в общий 404.
+        #[cfg(all(feature = "desktop", not(feature = "server")))]
+        if method == "GET" {
+            if let Some(reply) = routes::agent::get_route(p, query) {
+                return reply;
+            }
+        }
         match (method, p) {
             ("GET", "") | ("GET", "/index.html") => {
                 (200, "text/html; charset=utf-8", page::PAGE.to_string())
@@ -1934,65 +1607,6 @@ pub fn route_full(
             ("GET", "/api/chat-model") => json_ok(chat_model_json()),
             ("GET", "/api/mcp-http") => json_ok(mcp_http_status()),
             ("GET", "/api/services") => json_ok(services_json()),
-            // A5.1: вкладка «Агент» — проекты, состояние зеркала, файлы реестра.
-            // В серверном профиле — 403 (D20), без конфига — 500.
-            ("GET", "/api/agent/projects") => match agent::gate() {
-                Ok(cfg) => agent::projects_json(&cfg),
-                Err(reply) => reply,
-            },
-            ("GET", "/api/agent/state") => match agent::gate() {
-                Ok(cfg) => agent::state_json(&cfg, &qp(query, "project").unwrap_or_default()),
-                Err(reply) => reply,
-            },
-            ("GET", "/api/agent/files") => match agent::gate() {
-                Ok(cfg) => agent::files_json(&cfg, &qp(query, "project").unwrap_or_default()),
-                Err(reply) => reply,
-            },
-            // A5.4: панель «Результаты» — варианты, ожидающие решения, и
-            // «Сравнить» (метаданные, отчёт валидатора, diff).
-            ("GET", "/api/agent/pending") => match agent::gate() {
-                Ok(cfg) => agent::pending_json(&cfg, &qp(query, "project").unwrap_or_default()),
-                Err(reply) => reply,
-            },
-            ("GET", "/api/agent/compare") => match agent::gate() {
-                Ok(cfg) => agent::compare_json(
-                    &cfg,
-                    &qp(query, "project").unwrap_or_default(),
-                    &qp(query, "rel").unwrap_or_default(),
-                ),
-                Err(reply) => reply,
-            },
-            // A6.4: копии прежних версий (`.hds-agent\backup\<штамп>\<rel>`).
-            ("GET", "/api/agent/backups") => match agent::gate() {
-                Ok(cfg) => agent::backups_json(
-                    &cfg,
-                    &qp(query, "project").unwrap_or_default(),
-                    &qp(query, "path").unwrap_or_default(),
-                ),
-                Err(reply) => reply,
-            },
-            // A5.5: панель «Метки проекта» (формы — значения, зона пользователя).
-            ("GET", "/api/agent/labels") => match agent::gate() {
-                Ok(cfg) => agent::labels_json(&cfg, &qp(query, "project").unwrap_or_default()),
-                Err(reply) => reply,
-            },
-            // A5.6: панель «Настройки агента» — провайдер/модель/ключ (признак),
-            // пороги фильтра, MCP; значения ключей не отдаются (TR-8.3, I8).
-            ("GET", "/api/agent/settings") => match agent::gate() {
-                Ok(cfg) => agent::settings_json(&cfg, &qp(query, "project").unwrap_or_default()),
-                Err(reply) => reply,
-            },
-            // A5.2: события хода без SSE (кольцо 500, `after=<seq>`). Транспорт
-            // A5.3 добавит `text/event-stream` тем же маршрутом.
-            ("GET", "/api/agent/events") => match agent::gate() {
-                Ok(cfg) => agent::events_json(
-                    &cfg,
-                    &qp(query, "project").unwrap_or_default(),
-                    qp(query, "after").and_then(|v| v.parse().ok()),
-                    qp(query, "limit").and_then(|v| v.parse().ok()),
-                ),
-                Err(reply) => reply,
-            },
             ("GET", "/api/llm-host/job") => json_ok(llm_job_json()),
             ("GET", "/api/transcribe/daemon") => json_ok(transcribe::daemon_status()),
             ("GET", "/api/transcribe/list") => json_ok(transcribe::list_json()),
@@ -2064,12 +1678,19 @@ pub fn route_full(
                 ui_login(body, access_path, &ip)
             }
             ("POST", _) => {
-                if !csrf_ok(h, server_mode) {
+                if !middleware::csrf::csrf_ok(h, server_mode) {
                     return (
                         403,
                         "application/json",
                         json!({ "error": "cross-origin/тип запроса отклонён" }).to_string(),
                     );
+                }
+                // Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): агентские POST —
+                // только desktop-сборка; CSRF проверен выше, порядок прежний
+                // (CSRF → маршрут → аудит `admin_op`/`user_op`).
+                #[cfg(all(feature = "desktop", not(feature = "server")))]
+                if let Some(reply) = routes::agent::post_route(p, body) {
+                    return reply;
                 }
                 match p {
                     "/api/access/user/add" => access_user_add(body, access_path),
@@ -2079,94 +1700,6 @@ pub fn route_full(
                     "/api/access/token/revoke" => access_token_revoke(body, access_path),
                     "/api/access/token/new" => access_token_new(body, access_path),
                     "/api/services" => services_action_json(body),
-                    // A5.1: создание проекта вкладки «Агент» (CSRF уже проверен выше).
-                    "/api/agent/projects" => match agent::gate() {
-                        Ok(cfg) => agent::project_add_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A5.2: реплика — предпросмотр, метки, вложения, отправка,
-                    // стоп и события (все под тем же CSRF-гейтом и 403 в server).
-                    "/api/agent/preview" => match agent::gate() {
-                        Ok(cfg) => agent::preview_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/label" => match agent::gate() {
-                        Ok(cfg) => agent::label_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/keep" => match agent::gate() {
-                        Ok(cfg) => agent::keep_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/attach" => match agent::gate() {
-                        Ok(cfg) => agent::attach_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/message" => match agent::gate() {
-                        Ok(cfg) => agent::message_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/abort" => match agent::gate() {
-                        Ok(cfg) => agent::abort_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/stop" => match agent::gate() {
-                        Ok(cfg) => agent::stop_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A5.3: ответ на вопрос агента (`ask_user`).
-                    "/api/agent/answer" => match agent::gate() {
-                        Ok(cfg) => agent::answer_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A5.4: решения по вариантам — поверх `Mirror::decide`.
-                    "/api/agent/decision" => match agent::gate() {
-                        Ok(cfg) => agent::decision_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A6.4: «Вернуть», «Пересоздать образ», relink и «Показать
-                    // в Проводнике» — те же гейты, что у решений (D20/D21).
-                    "/api/agent/restore" => match agent::gate() {
-                        Ok(cfg) => agent::restore_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/rebuild" => match agent::gate() {
-                        Ok(cfg) => agent::rebuild_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/relink" => match agent::gate() {
-                        Ok(cfg) => agent::relink_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/reveal" => match agent::gate() {
-                        Ok(cfg) => agent::reveal_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A5.5: склейка и разъединение меток проекта (TR-2.6).
-                    "/api/agent/labels/merge" => match agent::gate() {
-                        Ok(cfg) => agent::labels_merge_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/labels/unmerge" => match agent::gate() {
-                        Ok(cfg) => agent::labels_unmerge_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A5.6: настройки (ключ — только в secrets.json) и
-                    // «Очистить историю» (стоп → unload → очистка → notice).
-                    "/api/agent/settings" => match agent::gate() {
-                        Ok(cfg) => agent::settings_save_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    "/api/agent/history/clear" => match agent::gate() {
-                        Ok(cfg) => agent::history_clear_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
-                    // A6.5: удаление проекта — каталог зоны, реестр, токен и
-                    // запись `projects.json`; папка проекта не трогается.
-                    "/api/agent/project/rm" => match agent::gate() {
-                        Ok(cfg) => agent::project_rm_json(&cfg, body),
-                        Err(reply) => reply,
-                    },
                     "/api/index/start" => {
                         let full = qp(query, "full")
                             .map(|v| v == "1" || v == "true")
@@ -2397,7 +1930,7 @@ fn ui_login(body: &str, access_path: Option<&std::path::Path>, client_ip: &str) 
             );
         }
     };
-    if !ui_access_enabled(&cfg) {
+    if !middleware::auth::access_enabled(&cfg) {
         ev("login_fail", None, None, 400);
         return (
             400,
@@ -2547,8 +2080,9 @@ fn read_request(stream: &mut TcpStream, max_body: usize) -> ReadOutcome {
                 "origin" => h.origin = Some(val),
                 "content-type" => h.content_type = Some(val),
                 "x-hds-ui" => h.x_hds_ui = Some(val),
-                // T0 (M2): без этого ui_auth_gate не видел токен — server-режим
-                // отдавал 401 даже с валидным Bearer (ловится только сокет-тестом).
+                // T0 (M2): без этого гейт (`middleware::auth::auth_gate`) не видел
+                // токен — server-режим отдавал 401 даже с валидным Bearer
+                // (ловится только сокет-тестом).
                 "authorization" => h.authorization = Some(val),
                 // M3 T1: forwarded-заголовки reverse-proxy (доверие — trusted_proxy).
                 "x-forwarded-for" => h.x_forwarded_for = Some(val),
@@ -2713,12 +2247,25 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                             // `Content-Length` (грабля §6 п.1). Гейты поэтому
                             // вызываются вручную: без них в server-профиле поток
                             // отдал бы данные без 403 (D20, грабля §6 п.4).
+                            //
+                            // Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): в серверной
+                            // сборке маршрута нет вовсе — запрос уйдёт в `route_full`
+                            // и получит 404.
+                            #[cfg(all(feature = "desktop", not(feature = "server")))]
                             let sse_path = ui_strip_prefix(&p);
+                            #[cfg(all(feature = "desktop", not(feature = "server")))]
                             if m == "GET"
                                 && sse_path == "/api/agent/events"
                                 && agent::wants_stream(&h)
                             {
-                                if let Err(reply) = ui_auth_gate(&h, None, &m, &p, &q) {
+                                if let Err(reply) = middleware::auth::auth_gate(
+                                    middleware::auth::GateScope::Admin,
+                                    &h,
+                                    None,
+                                    &m,
+                                    &p,
+                                    &q,
+                                ) {
                                     write_reply(&mut stream, reply);
                                     return;
                                 }
@@ -2794,8 +2341,9 @@ impl Drop for ConnGuard<'_> {
 }
 
 // --- Доступ (M1 T5): пользователи/проекты/токены. В server-режиме сюда
-// попадают только запросы с валидным админ-токеном (`ui_auth_gate`); в десктопе
-// — как раньше (локальные операции через CLI/конфиг). ---
+// попадают только запросы с валидным админ-токеном (`middleware::auth::auth_gate`
+// с `GateScope::Admin`); в десктопе — как раньше (локальные операции через
+// CLI/конфиг). ---
 
 /// Текущее unix-время (сек).
 fn access_now_unix() -> i64 {

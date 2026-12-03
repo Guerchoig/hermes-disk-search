@@ -9,6 +9,9 @@ rust-version.workspace = true
 hds-core = { path = "../hds-core" }
 hds-index = { path = "../hds-index" }
 hds-search = { path = "../hds-search" }
+# Шаг 4 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — через прикладной слой
+# (`SearchService`), а не своей копией логики; отсюда же берётся `AppContext`.
+hds-app = { path = "../hds-app" }
 hds-extract = { path = "../hds-extract" }
 # P5 (PLAN_ANONYMIZER_SIDECAR §2.5): карточка «Анонимизация» — типизированный
 # клиент Python-воркера, обход папки и GPU-lease.
@@ -21,6 +24,21 @@ walkdir.workspace = true
 serde_yaml.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+
+[features]
+# Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 9»): профиль сборки.
+#
+# * `desktop` — вкладка «Агент»: модули `agent`/`agent_session` и маршруты
+#   `/api/agent/*` компилируются и работают (прежнее поведение);
+# * `server` — серверная поставка: агентских маршрутов **нет вовсе** (404 вместо
+#   прежнего 403 в runtime, метрика §4 плана).
+#
+# `server` сильнее `desktop`: `cargo build -p hds-ui --features server` оставляет
+# default-фичу `desktop` включённой, но агент уже не собирается. Чистая
+# серверная сборка — `cargo build -p hds-ui --no-default-features --features server`.
+default = ["desktop"]
+desktop = []
+server = []
 
 [[bin]]
 name = "hds_ui"

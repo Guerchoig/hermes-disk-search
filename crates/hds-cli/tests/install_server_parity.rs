@@ -52,16 +52,21 @@ const CONFIG_NEEDLES: &[&str] = &["fetch_engine_runtime.ps1", "token new --user"
 /// `index.exclude_dirs`, и стенд индексировал `D:\$RECYCLE.BIN`
 /// (`D:\$RECYCLE.BIN\S-1-5-18\desktop.ini` попал в БД) и `System Volume Information`.
 ///
-/// Теперь: шаблон `server_config.example.yaml` (вход рендера, он же документация) +
-/// `hds config init` (рендер, проверка YAML, merge дефолтов в существующий конфиг).
+/// Теперь: единый шаблон `config.example.yaml` (вход рендера, он же документация;
+/// серверные секции — в блоке `# === SERVER ONLY ===`) + `hds config init`
+/// (рендер по профилю, проверка YAML, merge дефолтов в существующий конфиг).
 /// Установщики YAML не строят — только передают параметры.
 #[test]
 fn server_config_is_generated_by_one_rust_code_path() {
-    // 1) Шаблон с серверными исключениями на месте.
-    let tpl = read("server_config.example.yaml");
+    // 1) Шаблон с серверными исключениями на месте (шаг 7: один файл на оба профиля).
+    let tpl = read("config.example.yaml");
     assert!(
         tpl.contains("exclude_dirs:"),
-        "в server_config.example.yaml нет index.exclude_dirs"
+        "в config.example.yaml нет index.exclude_dirs"
+    );
+    assert!(
+        tpl.contains("# === SERVER ONLY ==="),
+        "в config.example.yaml нет серверного блока (маркеры профилей)"
     );
     for must in [
         "$RECYCLE.BIN",
@@ -69,10 +74,7 @@ fn server_config_is_generated_by_one_rust_code_path() {
         "WindowsApps",
         "node_modules",
     ] {
-        assert!(
-            tpl.contains(must),
-            "в server_config.example.yaml нет '{must}'"
-        );
+        assert!(tpl.contains(must), "в config.example.yaml нет '{must}'");
     }
 
     // 2) Генератор живёт в Rust: рендер шаблона и merge дефолтов.

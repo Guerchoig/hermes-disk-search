@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use crate::auth::admin_required;
-use crate::server::Scope;
+use crate::scope::Scope;
 use crate::tools;
 use hds_core::access::AuthCtx;
 

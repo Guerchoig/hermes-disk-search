@@ -1,0 +1,27 @@
+# hds-app — прикладной слой (use cases): единый контекст приложения и сервисы,
+# которыми пользуются интерфейсы (hds-ui, hds-mcp, hds-cli).
+#
+# Правила зависимостей (ARCHITECTURE_REFACTOR_PLAN.md §2.2): hds-app может
+# зависеть от domain-крейтов (hds-core, hds-index, hds-search, hds-agent,
+# hds-anonymize, hds-extract), но не от интерфейсов (hds-ui, hds-mcp, hds-cli).
+[package]
+name = "hds-app"
+description = "Прикладной слой: AppContext (конфиг, БД, эмбеддинги, sidecar) и сервисы поиска/индексации/агента"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hds-core = { path = "../hds-core" }
+hds-index = { path = "../hds-index" }
+hds-search = { path = "../hds-search" }
+hds-extract = { path = "../hds-extract" }
+# Задел на шаги 12–13 плана (agent_service: проекты, зеркало, решения по
+# результатам агента) — состав зависимостей зафиксирован §3 «Шаг 2».
+hds-agent = { path = "../hds-agent" }
+hds-anonymize = { path = "../hds-anonymize" }
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_yaml.workspace = true

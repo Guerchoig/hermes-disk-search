@@ -269,7 +269,7 @@ fn handle_agent(
         }
     };
     let ctx = crate::agent::project_ctx(&project);
-    let scope = server::Scope::agent(&project);
+    let scope = crate::scope::Scope::agent(&project);
     let tool = (msg.get("method").and_then(|m| m.as_str()) == Some("tools/call")).then(|| {
         msg.get("params")
             .and_then(|p| p.get("name"))

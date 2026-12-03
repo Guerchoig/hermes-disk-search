@@ -17,6 +17,10 @@
 //! здесь работа идёт через тот же [`AgentApi`], который зовут обработчики —
 //! HTTP-слой поверх него тонкий (разбор тела + `ApiError` → статус).
 
+// Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): вкладка «Агент» есть только в
+// desktop-сборке — в серверной (`feature = "server"`) этот файл не компилируется.
+#![cfg(all(feature = "desktop", not(feature = "server")))]
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};

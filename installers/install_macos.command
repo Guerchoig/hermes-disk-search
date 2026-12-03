@@ -34,9 +34,14 @@ case ":$PATH:" in
 esac
 
 # --- 2. config.yaml -----------------------------------------------------------
-if [ ! -f "$ROOT/config.yaml" ] && [ -f "$ROOT/config.example.yaml" ]; then
-    cp "$ROOT/config.example.yaml" "$ROOT/config.yaml"
-    echo "[ok] config.yaml created - edit roots/db_path to taste"
+# Единый шаблон и единый генератор — тот же `hds config init`, что у серверного
+# установщика. Копирование больше не годится: в шаблоне оба профиля под маркерами.
+if [ ! -f "$ROOT/config.yaml" ]; then
+    if "$ROOT/bin/hds" config init --profile desktop --path "$ROOT/config.yaml"; then
+        echo "[ok] config.yaml created (hds config init --profile desktop)"
+    else
+        echo "[!!] config.yaml was not created (hds config init failed)"
+    fi
 fi
 
 # --- 2b. OCR (Tesseract): binary path + rus/eng language packs ----------------

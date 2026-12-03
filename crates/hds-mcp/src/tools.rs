@@ -3,14 +3,13 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
 
+use hds_app::{parse_kinds, SearchService};
 use hds_core::access::AuthCtx;
 use hds_core::config::{self, db_abs_path, dig, load, project_root, Config};
 use hds_core::db;
 use hds_index::heartbeat::{self, HeartbeatFile};
 use hds_index::{Embedder, RunIndexArgs, Sidecar};
-use hds_search::{format_location, SearchResult};
 
 /// Запущена ли фоновая индексация этим процессом MCP (порт `_idx_state["running"]`).
 static INDEXING: AtomicBool = AtomicBool::new(false);
@@ -51,63 +50,14 @@ fn sidecar(root: &Path) -> Result<Sidecar, String> {
     Sidecar::spawn(&py, root, false).map_err(|e| e.message())
 }
 
-/// Общий sidecar-воркер: ОДИН процесс на всё время жизни MCP-сервера.
+/// Сервис поиска/RAG с фильтром проектов токена (шаг 5 плана).
 ///
-/// Раньше каждый вызов поиска/RAG поднимал свой `python.exe` и глуш его после
-/// ответа — на Windows это давало видимую консоль на каждый запрос (детачед
-/// родитель без консоли → ребёнку создаётся новая консоль; плюс повторные
-/// холодные старты интерпретатора). Теперь воркер живёт между запросами и
-/// сам выходит по idle-таймауту (60 с в `WorkerConfig`); если он успел
-/// выйти или упал — при следующем вызове поднимается свежий.
-static SIDECAR: OnceLock<Mutex<Option<Arc<Sidecar>>>> = OnceLock::new();
-
-fn shared_sidecar(root: &Path) -> Result<Arc<Sidecar>, String> {
-    let slot = SIDECAR.get_or_init(|| Mutex::new(None));
-    let mut guard = slot
-        .lock()
-        .map_err(|_| "sidecar: блокировка отравлена".to_string())?;
-    // Воркер умер (idle-выход, сбой) → заменить свежим при этом же вызове.
-    if guard.as_ref().is_some_and(|s| !s.is_alive()) {
-        *guard = None;
-    }
-    if let Some(s) = guard.as_ref() {
-        return Ok(Arc::clone(s));
-    }
-    let py = hds_extract::discover_python(root)
-        .ok_or_else(|| format!("не найден интерпретатор воркера в {}", root.display()))?;
-    let s = Sidecar::spawn(&py, root, false).map_err(|e| e.message())?;
-    let arc = Arc::new(s);
-    *guard = Some(Arc::clone(&arc));
-    Ok(arc)
-}
-
-/// Форматирование результатов (порт `_format_results`).
-fn format_results(results: &[SearchResult]) -> String {
-    let mut lines = Vec::new();
-    for (i, r) in results.iter().enumerate() {
-        lines.push(format!(
-            "[{}] {}",
-            i + 1,
-            format_location(&r.path, r.page, r.t_start)
-        ));
-        let snip: String = r.snippet.replace('\n', " ").chars().take(800).collect();
-        lines.push(format!("    {snip}"));
-    }
-    lines.join("\n")
-}
-
-/// `кindы` из строки `a,b` (пусто → `None`).
-fn parse_kinds(kinds: &str) -> Option<Vec<String>> {
-    let v: Vec<String> = kinds
-        .split(',')
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-        .collect();
-    if v.is_empty() {
-        None
-    } else {
-        Some(v)
-    }
+/// Контекст — процессный (`hds_app::app_context`): sidecar-воркер один на
+/// процесс и переиспользуется между вызовами (раньше это делал статический
+/// `SIDECAR` здесь). Фильтр проектов накладывается копией контекста, поэтому
+/// воркер остаётся общим.
+fn service(projects: Option<Vec<String>>) -> Result<SearchService, String> {
+    hds_app::search_service(projects)
 }
 
 /// Инструмент `search_local_files` (ГЛАВНЫЙ — «найди на этом компе/диске…»).
@@ -118,42 +68,29 @@ fn parse_kinds(kinds: &str) -> Option<Vec<String>> {
 /// `ask_my_files`, которого там нет.
 pub fn search_local_files(
     auth: Option<&AuthCtx>,
-    scope: &crate::server::Scope,
+    scope: &crate::scope::Scope,
     query: &str,
     limit: i64,
     kinds: &str,
 ) -> String {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return format!("Ошибка конфигурации: {}", e.message()),
-    };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return format!("База данных недоступна: {e}"),
-    };
-    let emb = Embedder::from_config(&cfg);
-    let root = project_root();
-    let side = match shared_sidecar(&root) {
+    let svc = match service(crate::auth::project_filter(auth)) {
         Ok(s) => s,
-        Err(e) => return format!("Воркер извлечения/лемматизации: {e}"),
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
+    };
+    let conn = match svc.ctx().connect() {
+        Ok(c) => c,
+        Err(e) => return format!("База данных недоступна: {}", e.message()),
     };
     let kinds_v = parse_kinds(kinds);
     let lim = limit.clamp(1, 30) as usize;
-    let projects = crate::auth::project_filter(auth);
-    let res = hds_search::search(
-        &conn,
-        Some(&emb),
-        side.as_ref(),
-        &cfg,
-        query,
-        kinds_v.as_deref(),
-        projects.as_deref(),
-        lim,
-    );
+    let res = match svc.search_in(&conn, query, lim, kinds_v.as_deref()) {
+        Ok(r) => r,
+        Err(e) => return format!("Воркер извлечения/лемматизации: {}", e.message()),
+    };
     // TR-4.7: предупреждение об отставании индекса — только на маршруте агента:
     // агент не должен считать выдачу полной, пока часть образов в очереди.
     let lag = match scope.agent_project.as_deref() {
-        Some(project) => lag_note(&conn, &cfg, project),
+        Some(project) => hds_app::lag_note(&conn, &svc.ctx().cfg, project),
         None => String::new(),
     };
     if res.is_empty() {
@@ -177,44 +114,11 @@ pub fn search_local_files(
          («какие есть…», «есть ли ещё…») повтори поиск другими формулировками и с другими \
          kinds и объедини результаты.{} {next}{lag}",
         res.len(),
-        format_results(&res),
+        hds_app::format_results(&res),
         if capped {
             " Выдача упёрлась в limit — увеличьте его (до 30) и/или сделайте ещё запросы."
         } else {
             ""
-        }
-    )
-}
-
-/// Предупреждение об отставании индекса проекта (TR-4.7 п.3).
-///
-/// Пусто, когда отставания нет или посчитать его не удалось: сбой подсчёта не
-/// должен превращать поиск в ошибку.
-fn lag_note(conn: &rusqlite::Connection, cfg: &Config, project: &str) -> String {
-    let Ok(lag) = hds_index::lag::project_lag_cached(conn, cfg, project) else {
-        return String::new();
-    };
-    if lag.pending == 0 {
-        return String::new();
-    }
-    let shown: Vec<String> = lag
-        .pending_paths
-        .iter()
-        .map(|p| {
-            std::path::Path::new(p)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| p.clone())
-        })
-        .collect();
-    format!(
-        "\n\n⚠ {} файлов проекта ещё не проиндексированы (в т.ч. недавно изменённые: {}); \
-         для них используйте search_codebase или чтение файла.",
-        lag.pending,
-        if shown.is_empty() {
-            "(список недоступен)".to_string()
-        } else {
-            shown.join(", ")
         }
     )
 }
@@ -226,31 +130,19 @@ fn lag_note(conn: &rusqlite::Connection, cfg: &Config, project: &str) -> String 
 /// точечные: при 8 фрагментах модель объявляет полным очевидно неполный ответ.
 /// `auth` (M1 T4): фильтр проектов из токена (`None` = без фильтра).
 pub fn ask_my_files(auth: Option<&AuthCtx>, question: &str, limit: i64) -> String {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return format!("Ошибка конфигурации: {}", e.message()),
-    };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return format!("База данных недоступна: {e}"),
-    };
-    let emb = Embedder::from_config(&cfg);
-    let root = project_root();
-    let side = match shared_sidecar(&root) {
+    let svc = match service(crate::auth::project_filter(auth)) {
         Ok(s) => s,
-        Err(e) => return format!("Воркер извлечения/лемматизации: {e}"),
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
+    };
+    let conn = match svc.ctx().connect() {
+        Ok(c) => c,
+        Err(e) => return format!("База данных недоступна: {}", e.message()),
     };
     let lim = limit.clamp(1, 30) as usize;
-    let projects = crate::auth::project_filter(auth);
-    let out = hds_search::ask(
-        &conn,
-        Some(&emb),
-        side.as_ref(),
-        &cfg,
-        question,
-        projects.as_deref(),
-        lim,
-    );
+    let out = match svc.ask_in(&conn, question, lim) {
+        Ok(a) => a,
+        Err(e) => return format!("Воркер извлечения/лемматизации: {}", e.message()),
+    };
     let src = out
         .sources
         .iter()
@@ -259,7 +151,7 @@ pub fn ask_my_files(auth: Option<&AuthCtx>, question: &str, limit: i64) -> Strin
             format!(
                 "[{}] {}",
                 i + 1,
-                format_location(&r.path, r.page, r.t_start)
+                hds_search::format_location(&r.path, r.page, r.t_start)
             )
         })
         .collect::<Vec<_>>()

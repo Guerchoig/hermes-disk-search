@@ -1,17 +1,19 @@
-//! `hds config init`: рендер серверного конфига из `server_config.example.yaml`.
+//! `hds config init`: рендер конфига из **единого** шаблона `config.example.yaml`.
 //!
-//! Зачем (релиз 0.20.6): серверный конфиг раньше собирали **два** независимых
-//! генератора (PowerShell и bash), и они разъехались — в серверном конфиге не
-//! оказалось `index.exclude_dirs`, который есть в desktop-шаблоне. Тест фиксирует:
-//! * шаблон рендерится в валидный YAML и содержит серверные дефолты;
+//! Шаг 7 плана: desktop и server шаблоны объединены в один файл с маркерами
+//! `# === DESKTOP ONLY ===` / `# === SERVER ONLY ===`; рендер выбирает секции по
+//! `--profile`. Тест фиксирует:
+//! * серверный рендер содержит серверные дефолты и НЕ содержит desktop-секций;
+//! * desktop-рендер содержит desktop-секции и не содержит плейсхолдеров;
 //! * пустые параметры убирают строки, пустые секции — целиком;
-//! * список исключений совпадает с desktop-шаблоном (нет drift между стендами);
+//! * список исключений одинаков у обоих профилей (нет drift между стендами);
 //! * merge дефолтов в существующий конфиг идемпотентен и не портит комментарии.
 
 use std::path::PathBuf;
 
 use hds_cli::cmd::config::{
-    default_exclude_dirs, merge_defaults_into, render_server_config, InitOpts, MergeOutcome,
+    default_exclude_dirs, merge_defaults_into, render_config, render_server_config, InitOpts,
+    MergeOutcome,
 };
 use serde_yaml::Value;
 
@@ -23,14 +25,22 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn server_template() -> String {
-    let p = repo_root().join("server_config.example.yaml");
+/// Единый шаблон обоих профилей (шаг 7: `server_config.example.yaml` удалён).
+fn merged_template() -> String {
+    let p = repo_root().join("config.example.yaml");
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("прочитать {}: {e}", p.display()))
 }
 
 fn render(o: &InitOpts) -> Value {
-    let text = render_server_config(&server_template(), o).expect("рендер должен пройти");
+    let text = render_server_config(&merged_template(), o).expect("рендер должен пройти");
     serde_yaml::from_str(&text).expect("отрендеренный конфиг обязан быть валидным YAML")
+}
+
+/// Рендер desktop-профиля из того же шаблона.
+fn render_desktop(o: &InitOpts) -> String {
+    let mut o = o.clone();
+    o.profile = Some("desktop".into());
+    render_config(&merged_template(), &o).expect("desktop-рендер должен пройти")
 }
 
 fn at<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
@@ -234,19 +244,19 @@ fn broken_parameters_are_rejected() {
         gpu_preset: Some("rtx".into()),
         ..defaults()
     };
-    assert!(render_server_config(&server_template(), &both).is_err());
+    assert!(render_server_config(&merged_template(), &both).is_err());
 
     let bad_disposal = InitOpts {
         source_disposal: Some("shred".into()),
         ..defaults()
     };
-    assert!(render_server_config(&server_template(), &bad_disposal).is_err());
+    assert!(render_server_config(&merged_template(), &bad_disposal).is_err());
 
     let bad_parallel = InitOpts {
         parallel: Some(100),
         ..defaults()
     };
-    assert!(render_server_config(&server_template(), &bad_parallel).is_err());
+    assert!(render_server_config(&merged_template(), &bad_parallel).is_err());
 }
 
 #[test]
@@ -268,30 +278,120 @@ fn broken_yaml_after_substitution_is_an_error() {
     assert!(err.contains("YAML"), "{err}");
 }
 
+/// Список исключений одинаков у обоих профилей — иначе стенды снова разойдутся
+/// (инцидент 0.20.5: сервер индексировал `$RECYCLE.BIN`).
 #[test]
-fn server_and_desktop_templates_share_the_same_exclusions() {
-    let server = default_exclude_dirs(&server_template()).expect("exclude_dirs в шаблоне");
-    let desktop_text = std::fs::read_to_string(repo_root().join("config.example.yaml"))
-        .expect("config.example.yaml");
-    let desktop: Value = serde_yaml::from_str(&desktop_text).expect("desktop-шаблон");
-    let desktop_list: Vec<String> = desktop
-        .get("index")
-        .and_then(|i| i.get("exclude_dirs"))
+fn profiles_share_the_same_exclusions() {
+    let tpl = merged_template();
+    let server_text = render_server_config(&tpl, &defaults()).expect("server");
+    let server: Value = serde_yaml::from_str(&server_text).expect("server YAML");
+    let srv: Vec<String> = at(&server, "index.exclude_dirs")
         .and_then(Value::as_sequence)
-        .expect("index.exclude_dirs в desktop-шаблоне")
+        .expect("index.exclude_dirs (server)")
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect();
+
+    let desktop_text = render_desktop(&defaults());
+    let desktop: Value = serde_yaml::from_str(&desktop_text).expect("desktop YAML");
+    let desk: Vec<String> = at(&desktop, "index.exclude_dirs")
+        .and_then(Value::as_sequence)
+        .expect("index.exclude_dirs (desktop)")
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+
     assert_eq!(
-        server, desktop_list,
-        "серверный и desktop-шаблон должны пропускать одинаковые каталоги"
+        srv, desk,
+        "серверный и desktop-профили должны пропускать одинаковые каталоги"
     );
-    assert!(server.iter().any(|s| s == "$RECYCLE.BIN"));
+    assert!(srv.iter().any(|s| s == "$RECYCLE.BIN"));
+}
+
+/// Шаг 7: один шаблон — рендер выбирает секции по `--profile`.
+#[test]
+fn desktop_profile_keeps_desktop_sections_only() {
+    let text = render_desktop(&defaults());
+    for needle in ["agent:", "anonymize:", "chunk:", "cline:", "watch:"] {
+        assert!(
+            text.lines().any(|l| l.trim_end() == needle),
+            "в desktop-конфиге нет секции {needle}"
+        );
+    }
+    for forbidden in ["# === ", "${"] {
+        assert!(
+            !text.contains(forbidden),
+            "в рендер попал {forbidden:?}:\n{text}"
+        );
+    }
+    let cfg: Value = serde_yaml::from_str(&text).expect("desktop YAML");
+    assert_eq!(at(&cfg, "profile").and_then(Value::as_str), Some("desktop"));
+    assert_eq!(
+        at(&cfg, "embedding.dim").and_then(Value::as_i64),
+        Some(1024)
+    );
+    // desktop-шаблон — рабочий пример корня (установщик дальше правит его в UI).
+    let roots: Vec<&str> = at(&cfg, "index.roots")
+        .and_then(Value::as_sequence)
+        .expect("index.roots")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(roots.len(), 1);
+    assert!(
+        roots[0].to_lowercase().starts_with("c:\\users\\"),
+        "{roots:?}"
+    );
+}
+
+/// Серверный рендер не тащит desktop-секции и не содержит маркеров/плейсхолдеров.
+#[test]
+fn server_render_drops_desktop_sections() {
+    let text = render_server_config(&merged_template(), &defaults()).expect("server");
+    for forbidden in ["agent:", "anonymize:", "chunk:", "cline:", "watch:"] {
+        assert!(
+            text.lines().all(|l| l.trim_end() != forbidden),
+            "в server-конфиге оказалась desktop-секция {forbidden}"
+        );
+    }
+    assert!(
+        !text.contains("# === "),
+        "маркеры не должны попадать в результат"
+    );
+    assert!(
+        !text.contains("${"),
+        "все плейсхолдеры должны быть подставлены"
+    );
+    let cfg: Value = serde_yaml::from_str(&text).expect("server YAML");
+    assert_eq!(at(&cfg, "profile").and_then(Value::as_str), Some("server"));
+    assert!(
+        cfg.get("auto_transcribe").is_some(),
+        "серверные секции на месте"
+    );
+}
+
+/// Незакрытый блок профиля — ошибка шаблона (а не «полувалидный» конфиг).
+#[test]
+fn unclosed_profile_block_is_an_error() {
+    let tpl = "# === SERVER ONLY ===\nprofile: server\n";
+    let err = render_server_config(tpl, &defaults()).expect_err("должен быть отказ");
+    assert!(err.contains("не закрыт"), "{err}");
+}
+
+/// Неизвестный профиль — ошибка (desktop | server).
+#[test]
+fn unknown_profile_is_rejected() {
+    let o = InitOpts {
+        profile: Some("cloud".into()),
+        ..defaults()
+    };
+    let err = render_config(&merged_template(), &o).expect_err("должен быть отказ");
+    assert!(err.contains("cloud"), "{err}");
 }
 
 #[test]
 fn merge_defaults_adds_the_key_once_and_keeps_comments() {
-    let dirs = default_exclude_dirs(&server_template()).expect("exclude_dirs");
+    let dirs = default_exclude_dirs(&merged_template()).expect("exclude_dirs");
     // конфиг стенда: комментарии администратора и свои значения
     let before = "\
 profile: server

@@ -1,0 +1,51 @@
+//! Desktop-профиль: типизированный вид `config.yaml`
+//! (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 6», §2.3 паттерн 2).
+//!
+//! Здесь собраны общие секции плюс то, что принадлежит **только desktop**:
+//! анонимная зона (`agent`) и анонимизация. Секции, у которых есть собственный
+//! разбор в своём крейте (`anonymize.*` — `hds-anonymize::settings`,
+//! `transcribe.*` — `hds-transcribe::settings`, `llm_server.*` / `gpu.*` —
+//! `hds-llama::config`), остаются как `serde_yaml::Value`: дублировать их
+//! парсеры на шаге 6 незачем, а «мешок ключей» они уже не образуют.
+
+use serde::Deserialize;
+use serde_yaml::Value;
+
+use super::schema::{
+    AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, SearchConfig, UiConfig,
+};
+use super::Profile;
+
+/// Конфиг desktop-профиля (одиночная машина, состояние рядом с программой).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct DesktopConfig {
+    /// `db_path` (ключ верхнего уровня) — абсолютный или относительно `state_dir`.
+    pub db_path: Option<String>,
+    /// `index:` — корни, исключения, CLIP.
+    pub index: IndexConfig,
+    /// `db:` — параметры подключения (busy timeout, journal, read-only).
+    pub db: DbConfig,
+    /// `embedding:` — клиент фасада `:8011`.
+    pub embedding: EmbeddingConfig,
+    /// `search:` — RRF и сниппеты.
+    pub search: SearchConfig,
+    /// `chat:` — чат-роль.
+    pub chat: ChatConfig,
+    /// `ui:` — адрес веб-интерфейса.
+    pub ui: UiConfig,
+    /// `agent:` — анонимная зона. **Только desktop**; полный разбор —
+    /// `hds-agent::settings`.
+    pub agent: Option<AgentConfig>,
+    /// `anonymize:` — разбор в `hds-anonymize::settings`.
+    pub anonymize: Option<Value>,
+    /// `transcribe:` — разбор в `hds-transcribe::settings`.
+    pub transcribe: Option<Value>,
+}
+
+impl DesktopConfig {
+    /// Профиль этого вида.
+    pub fn profile(&self) -> Profile {
+        Profile::Desktop
+    }
+}

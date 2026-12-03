@@ -1,40 +1,68 @@
-//! `hds config init` — единственный генератор **серверного** `config.yaml`.
+//! `hds config init` — единственный генератор `config.yaml` (desktop и server).
 //!
 //! Зачем (M8, релиз 0.20.6): Windows- и macOS-установщики собирали config.yaml
 //! строками в двух независимых местах (`install_server.ps1::New-ServerConfig` и
 //! `install_server.command::gen_config`), и эти копии разъезжались: серверный
-//! конфиг генерируется с нуля и НЕ наследует desktop-шаблон `config.example.yaml`,
-//! поэтому в нём не оказалось `index.exclude_dirs` — серверный стенд индексировал
-//! `D:\$RECYCLE.BIN` (инцидент 0.20.5).
+//! конфиг генерировался с нуля и НЕ наследовал desktop-шаблон
+//! `config.example.yaml`, поэтому в нём не оказалось `index.exclude_dirs` —
+//! серверный стенд индексировал `D:\$RECYCLE.BIN` (инцидент 0.20.5).
 //!
-//! Теперь вход один — шаблон `server_config.example.yaml` с плейсхолдерами `${NAME}`:
+//! Шаг 7 архитектурного плана: шаблон теперь **один** — `config.example.yaml`.
+//! Секции размечены комментариями-маркерами:
 //!
+//! ```text
+//! # === DESKTOP ONLY ===
+//! agent: …
+//! # === /DESKTOP ONLY ===
+//! # === SERVER ONLY ===
+//! access: …
+//! # === /SERVER ONLY ===
+//! ```
+//!
+//! Правила рендера (чистая функция [`render_config`]):
+//!
+//! * блоки чужого профиля **отбрасываются целиком** (маркеры в результат не
+//!   попадают); всё вне блоков — общее для обоих профилей;
 //! * строка с `${NAME}` получает значение параметра (комментарии шаблона не
 //!   трогаются — в них плейсхолдеры просто документированы);
 //! * если параметр пуст, **строка удаляется** (а заголовок секции, оставшийся без
 //!   детей, удаляется вместе с ней);
 //! * результат **разбирается как YAML** до записи: битый шаблон или битое значение
 //!   останавливают установку, а не оставляют полувалидный конфиг;
+//! * `#!` в начале строки — **заметка шаблона**: она нужна только человеку,
+//!   который правит шаблон, и в готовый конфиг не попадает (так в шапке
+//!   задокументированы сами маркеры и список плейсхолдеров, а рендер остаётся
+//!   чистым: без `${…}` и без маркеров);
 //! * `--merge-defaults` дописывает в **существующий** конфиг отсутствующие ключи
 //!   из шаблона (`index.exclude_dirs`) — установщик по-прежнему никогда не
 //!   перезаписывает конфиг стенда (строчная вставка, комментарии сохраняются).
 //!
-//! Установщики только вызывают эту подкоманду (`install_server.ps1`,
-//! `install_server.command`), YAML руками больше не строят.
+//! Установщики только вызывают эту подкоманду (`setup.ps1`,
+//! `install_macos.command`, `install_server.*`), YAML руками больше не строят.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use hds_core::config::Profile;
 use serde_yaml::Value;
 
-/// Имя шаблона в корне поставки (`build_rust_release*.ps1|sh` кладут его рядом с
-/// `config.example.yaml`; `install_app_version.ps1` копирует весь stage в версию).
-pub const TEMPLATE_NAME: &str = "server_config.example.yaml";
+/// Имя шаблона в корне поставки (рядом с `config.yaml`; `build_rust_release*.ps1`
+/// кладёт его в архив, `install_app_version.ps1` копирует весь stage в версию).
+pub const TEMPLATE_NAME: &str = "config.example.yaml";
+
+/// Начало блока секций, которые попадают только в desktop-конфиг.
+pub const MARK_DESKTOP_START: &str = "# === DESKTOP ONLY ===";
+/// Конец desktop-блока.
+pub const MARK_DESKTOP_END: &str = "# === /DESKTOP ONLY ===";
+/// Начало блока секций, которые попадают только в server-конфиг.
+pub const MARK_SERVER_START: &str = "# === SERVER ONLY ===";
+/// Конец server-блока.
+pub const MARK_SERVER_END: &str = "# === /SERVER ONLY ===";
 
 /// Параметры `hds config init` (те же, что раньше пробрасывали установщики).
 #[derive(Debug, Clone, Default)]
 pub struct InitOpts {
-    /// `--profile` — сейчас поддерживается только `server`.
+    /// `--profile` — `desktop` (по умолчанию) или `server`.
     pub profile: Option<String>,
     /// `--template <путь>` (по умолчанию — [`find_template`]).
     pub template: Option<String>,
@@ -83,15 +111,13 @@ pub fn cmd_config(sub: &str, opts: InitOpts) -> i32 {
 }
 
 fn init(o: &InitOpts) -> i32 {
-    if let Some(p) = o.profile.as_deref() {
-        if p.trim() != "server" {
-            eprintln!(
-                "config init: профиль '{p}' не поддерживается (только server: desktop \
-                 использует config.example.yaml)"
-            );
+    let profile = match profile_of(o) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("config init: {e}");
             return 2;
         }
-    }
+    };
     let tpl_path = match find_template(o.template.as_deref()) {
         Some(p) => p,
         None => {
@@ -109,7 +135,7 @@ fn init(o: &InitOpts) -> i32 {
             return 1;
         }
     };
-    let rendered = match render_server_config(&template, o) {
+    let rendered = match render_config(&template, o) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("config init: {e}");
@@ -125,7 +151,22 @@ fn init(o: &InitOpts) -> i32 {
         .as_deref()
         .map(PathBuf::from)
         .unwrap_or_else(hds_core::config::config_path);
-    write_or_report(&path, &rendered, o)
+    let rc = write_or_report(&path, &rendered, o);
+    if rc == 0 {
+        println!("[ok] profile: {}", profile.as_str());
+    }
+    rc
+}
+
+/// Профиль из `--profile` (`desktop` по умолчанию, `server` — серверный).
+fn profile_of(o: &InitOpts) -> Result<Profile, String> {
+    match o.profile.as_deref().map(str::trim) {
+        None | Some("") | Some("desktop") => Ok(Profile::Desktop),
+        Some("server") => Ok(Profile::Server),
+        Some(other) => Err(format!(
+            "профиль '{other}' не поддерживается (desktop | server)"
+        )),
+    }
 }
 
 /// Записать конфиг (если его нет или `--force`) и, при `--merge-defaults`,
@@ -302,14 +343,39 @@ pub fn default_exclude_dirs(template: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Отрендерить серверный конфиг из шаблона (чистая функция — покрыта тестами).
+/// Отрендерить конфиг для профиля из `opts` (чистая функция — покрыта тестами).
 ///
-/// Правила — в шапке модуля. Перед возвратом результат **разбирается как YAML**:
-/// ошибка шаблона/значения видна сразу, до записи файла.
-pub fn render_server_config(template: &str, o: &InitOpts) -> Result<String, String> {
+/// Правила — в шапке модуля: блоки чужого профиля отбрасываются, `${NAME}`
+/// подставляется, пустой параметр удаляет строку, результат валидируется как YAML.
+pub fn render_config(template: &str, o: &InitOpts) -> Result<String, String> {
+    let want = profile_of(o)?;
     let values = build_values(o)?;
     let mut out: Vec<String> = Vec::new();
+    let mut block: Option<Profile> = None;
     for line in template.lines() {
+        if let Some((start, p)) = marker(line) {
+            if start {
+                if block.is_some() {
+                    return Err("шаблон: вложенный маркер профиля".into());
+                }
+                block = Some(p);
+            } else {
+                if block != Some(p) {
+                    return Err(format!("шаблон: маркер {} без начала", line.trim()));
+                }
+                block = None;
+            }
+            continue;
+        }
+        // Секция чужого профиля — целиком мимо (и её комментарии тоже).
+        if block.is_some_and(|b| b != want) {
+            continue;
+        }
+        // Заметка шаблона (`#!`) — только для того, кто правит шаблон:
+        // в готовый конфиг не попадает (в ней бывают маркеры и плейсхолдеры).
+        if line.trim_start().starts_with("#!") {
+            continue;
+        }
         // Комментарии шаблона — документация (в том числе список плейсхолдеров
         // `${NAME}` в шапке): подстановка идёт только по значениям YAML.
         if line.trim_start().starts_with('#') {
@@ -321,12 +387,33 @@ pub fn render_server_config(template: &str, o: &InitOpts) -> Result<String, Stri
             out.push(l);
         }
     }
+    if block.is_some() {
+        return Err("шаблон: блок профиля не закрыт".into());
+    }
     drop_empty_headers(&mut out);
     collapse_blank(&mut out);
     let text = format!("{}\n", out.join("\n"));
     serde_yaml::from_str::<Value>(&text)
         .map_err(|e| format!("шаблон после подстановки не является валидным YAML: {e}"))?;
     Ok(text)
+}
+
+/// Отрендерить **серверный** конфиг (совместимость; профиль принудительно `server`).
+pub fn render_server_config(template: &str, o: &InitOpts) -> Result<String, String> {
+    let mut o = o.clone();
+    o.profile = Some(Profile::Server.as_str().to_string());
+    render_config(template, &o)
+}
+
+/// Маркер блока: `(true, профиль)` — начало, `(false, профиль)` — конец.
+fn marker(line: &str) -> Option<(bool, Profile)> {
+    match line.trim() {
+        MARK_DESKTOP_START => Some((true, Profile::Desktop)),
+        MARK_DESKTOP_END => Some((false, Profile::Desktop)),
+        MARK_SERVER_START => Some((true, Profile::Server)),
+        MARK_SERVER_END => Some((false, Profile::Server)),
+        _ => None,
+    }
 }
 
 /// Значения плейсхолдеров: `None` — параметр не задан (строку шаблона удалить).

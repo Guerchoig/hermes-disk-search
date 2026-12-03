@@ -1,0 +1,303 @@
+# Рекомендуемые доработки после плана рефакторинга
+
+> **Что это.** Бэклог улучшений, которые **не входят** в
+> [`ARCHITECTURE_REFACTOR_PLAN.md`](ARCHITECTURE_REFACTOR_PLAN.md), но логично
+> продолжают его: убирают оставшееся дублирование, доводят начатое до конца.
+> Сюда же попадают находки, для которых нужен отдельный заход с проверкой
+> поведения (формат вывода, контракты).
+>
+> **С чем не путать.** Дефекты (сломанное поведение) ведутся отдельно —
+> [`ARCHITECTURE_REFACTOR_DEFECTS.md`](ARCHITECTURE_REFACTOR_DEFECTS.md).
+> Здесь — только добровольные улучшения, ничего не сломано.
+>
+> **Дата:** 2026-12-03 · ветка `agent-privacy-zone` · после шагов 1–5 плана;
+> дополнено после шага 9 (B-3…B-5 — замечания из
+> [`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6)
+
+## Сводка
+
+| ID | Тема | Зачем | Риск | Оценка | Приоритет |
+|---|---|---|---|---|---|
+| [B-1](#b-1--свести-hds-cli-search-и-hds-cli-ask-на-appsearchservice) | `hds search` / `hds ask` → `hds_app::SearchService` | закрыть третье место дублирования поиска (метрика §4 плана: «3 места → 1») | средний: текстовый вывод CLI — контракт для скриптов | 0,5–1 ч + снимки | P2 |
+| [B-2](#b-2--обновить-документацию-под-единый-шаблон-конфига) | Документация: `server_config.example.yaml` больше нет | после шага 7 README/README_SERVER_MULTIUSER/release-notes ссылаются на удалённый файл и на «скопируйте example» | низкий: только текст | 0,5–1 ч | P3 |
+| [B-3](#b-3--убрать-вкладку-агент-из-html-серверной-сборки) | Вкладка «Агент» в `page::PAGE` при `feature = "server"` | шаг 9 убрал маршруты и модули агента, но HTML с вкладкой и её JS остаётся в серверной сборке | средний: `page::PAGE` — публичная константа и контракт UI-тестов | 1–2 ч | P3 |
+| [B-4](#b-4--проброс-фич-desktop-и-server-в-hds-cli-и-установщики) | Проброс `desktop`/`server` в `hds-cli` и установщики | `hds-cli` берёт `hds-ui` с default-фичами: серверный бинарь всё ещё тянет desktop-UI | средний: релизные установщики и `.ps1` (только ASCII) | 1–2 ч | P2 |
+| [B-5](#b-5--необязательные-desktop-зависимости-hds-ui) | `hds-agent` (и позже `hds-anonymize`) — optional в `hds-ui` | без этого серверная поставка всё равно компилирует агентские крейты как транзитивные | низкий: чистый `Cargo.toml`, поведение не меняется | 0,5–1 ч | P3 |
+
+---
+
+## B-1 — свести `hds-cli search` и `hds-cli ask` на `app::SearchService`
+
+### B-1.1 Зачем
+
+План (§1.2 п.3, §4) считает дублирование поиска по трём интерфейсам: UI, MCP,
+CLI. Шаги 4 и 5 перевели на `SearchService` **UI** и **MCP**; осталась третья
+(из исходных трёх) сборка — в CLI:
+
+| Интерфейс | Где | Сейчас |
+|---|---|---|
+| UI | `crates/hds-ui/src/routes/search.rs` | `SearchService` (шаг 4) |
+| MCP | `crates/hds-mcp/src/tools.rs` | `SearchService` (шаг 5) |
+| **CLI** | `crates/hds-cli/src/cmd/search.rs` (69 строк) | **своя сборка**: `load` → `open_conn_ro` → `build_embedder` → `build_sidecar` → `hds_search::search` → `sidecar.shutdown()` |
+| **CLI** | `crates/hds-cli/src/cmd/ask.rs` (44 строки) | то же для `hds_search::ask` |
+
+Пока CLI собирает зависимости сам, любое изменение поведения поиска (лимиты,
+фильтры, деградация ветвей, порядок ошибок) придётся вносить в четвёртое место.
+
+### B-1.2 Что сделать
+
+1. `crates/hds-cli/Cargo.toml` — добавить `hds-app = { path = "../hds-app" }`.
+   Цикла нет: `hds-app` не зависит от `hds-cli`.
+2. `crates/hds-cli/src/cmd/search.rs` — собрать сервис и вызвать его:
+
+   ```rust
+   let svc = match hds_app::search_service(None) { … };   // CLI без фильтра проектов
+   let conn = match svc.ctx().connect() { … };            // читатель, db.read_only_conns
+   let kinds_v = kinds.as_deref().and_then(hds_app::parse_kinds);
+   let res = svc.search_in(&conn, &query, limit, kinds_v.as_deref())?;
+   ```
+
+3. `crates/hds-cli/src/cmd/ask.rs` — так же, `svc.ask_in(&conn, &question, limit)`.
+4. **Печать оставить в CLI**: сервис отдаёт данные (`Vec<SearchResult>` /
+   `Answer`), формат — за командой (это и есть граница слоёв).
+
+### B-1.3 Что обязано остаться без изменений (контракт)
+
+| Контракт | Текущее поведение | Где зафиксировано |
+|---|---|---|
+| Текстовый вывод `hds search` | `\n[N] <location>  (score X.XXXX)` + сниппет одной строкой ≤ 600 символов | `cmd/search.rs:62-66`, доккомментарий файла («формат вывода — как Python») |
+| JSON `hds search --json` | `serde_json::to_string_pretty` массива `SearchResult::to_json()` (без `location`) | `cmd/search.rs:50-57` |
+| `hds ask` | печатает `answer`; `--json` — `{answer, sources[]}` | `cmd/ask.rs:34-41` |
+| Коды выхода `search` | `0` — есть выдача; `1` — пусто или ошибка конфига/БД/воркера | `cmd/search.rs:10-12,58-61` |
+| Коды выхода `ask` | `0` после успешного вызова, `1` — ошибки конфига/БД/воркера | `cmd/ask.rs:7-8` |
+| **Потоки вывода** | ошибка конфига — в **stderr** (`eprintln!`), ошибки БД и воркера — в **stdout** (`println!`) | `cmd/search.rs:16,23,32`, `cmd/ask.rs:11,19,28` — унаследовано от порта Python |
+| `--kinds` | `a,b` с обрезкой пробелов, пустые элементы отбрасываются, `""` → без фильтра | `support::parse_kinds`; `hds_app::parse_kinds` ведёт себя так же (тест `parse_kinds_trims_and_drops_empties`) |
+| Фильтр проектов | у CLI его нет (`None` — без фильтра) | `hds_search::search(..., None, ...)` |
+
+Смешение stdout/stderr — самая скользкая часть: если унифицировать потоки
+«заодно», у пользователей сломаются скрипты, которые парсят `2>/dev/null`.
+Поэтому в рамках B-1 потоки **сохраняются как есть**; отдельная задача на
+осознанную унификацию — не входит.
+
+### B-1.4 Что НЕ надо трогать
+
+* `crates/hds-cli/src/support.rs` **остаётся**: `build_embedder` используют
+  `agent`, `index`, `reindex`, `watch`; `build_sidecar` — `agent`, `index`,
+  `reindex`, `reindex-fts`, `watch`; `open_conn_ro` — `status`; `parse_kinds` —
+  `index`. После B-1 у `search`/`ask` эти хелперы просто перестанут вызываться.
+* `sidecar.shutdown()` убирается вместе со своей сборкой: CLI — одноразовый
+  процесс, воркер закрывается по EOF stdin при выходе. Проверить, что после
+  `hds search` не остаётся висящего `python.exe`.
+
+### B-1.5 Риски и как их снять
+
+| Риск | Митигация |
+|---|---|
+| Разъедется текстовый формат (пробелы, порядок, обрезка сниппета) | снять **golden-снимки** до и после: `hds search "запрос" > out/before.txt`, `--json > out/before.json`, затем сравнить (`tools/parity/out/` в `.gitignore`); то же для `hds ask` |
+| Изменится поведение на пустой выдаче (`Ничего не найдено.`, код 1) | явный тест-снимок пустого результата (запрос, которого нет в индексе) |
+| Ошибки поменяют поток/текст | снимок с несуществующим `HDS_CONFIG` (stderr `конфиг: …`) и с отсутствующей БД (stdout `База данных недоступна: …`) |
+| Прямых тестов на `search`/`ask` сейчас нет | добавить `crates/hds-cli/tests/search_cli.rs`: text/JSON-формат на подготовленной БД (как `forget_status.rs` — временный каталог) |
+
+### B-1.6 Критерии приёмки
+
+```powershell
+cargo test -p hds-cli          # все наборы
+cargo check --workspace
+cargo clippy -p hds-cli --all-targets
+cargo fmt --check -p hds-cli
+```
+плюс сравнение golden-снимков `before`/`after` (text и JSON) для `search` и
+`ask`, и проверка кодов выхода на трёх сценариях: есть выдача, пусто, ошибка.
+
+### B-1.7 Что это даёт по метрике плана
+
+| Метрика §4 | До плана | После шагов 1–5 | После B-1 |
+|---|---|---|---|
+| Дублирование поиска | 3 места | 1 место: CLI (UI и MCP уже на сервисе) | **0 своих сборок** — все три на `SearchService` |
+
+---
+
+## B-2 — обновить документацию под единый шаблон конфига
+
+**Откуда.** Шаг 7 плана объединил `config.example.yaml` и
+`server_config.example.yaml` в один файл с маркерами профилей и удалил второй.
+Код, установщики и тесты обновлены, а **тексты** — нет.
+
+**Что поправить (по факту `grep server_config.example`):**
+
+| Файл | Что сказано сейчас | Как должно быть |
+|---|---|---|
+| `README.md` (§12, §15, §33, §описание поставки, таблица команд) | «серверный шаблон `server_config.example.yaml`, из него `hds config init` собирает файл»; «`config.example.yaml` копируется установщиком» | один шаблон `config.example.yaml` с блоками `# === DESKTOP ONLY ===` / `# === SERVER ONLY ===`; профиль задаёт `hds config init --profile desktop|server` |
+| `README_SERVER_MULTIUSER.md` | те же абзацы | то же |
+| `PROJECT_MAP.md` | карта файлов | пересобрать генератором (см. §8 отчёта о шагах 1–3) |
+| `RELEASE_NOTES_v0.20.6.md`, `v0.21.0`, `v0.22.0`, `v0.23.0` | состав поставки с двумя шаблонами | **не переписывать** (исторические релизы), но в новом релизе — строка «шаблон один» |
+| `PLAN_*`, `*_HANDOFF*.md` | упоминания шаблона | исторические документы, не трогать |
+
+**Критерий готовности:** `grep -r "server_config.example.yaml" README*.md`
+не находит ничего (кроме исторических release-notes), а описание `hds config init`
+говорит про два профиля.
+
+**Почему не сделано в шаге 7.** Шаг менял код и установщики (они реально ломались
+без этого); тексты README — отдельная редакторская работа на ~700 строк прозы,
+её нельзя делать «попутно» в том же атомарном шаге.
+
+---
+
+## B-3 — убрать вкладку «Агент» из HTML серверной сборки
+
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.1):
+маршруты `/api/agent/*` и модули `agent`/`agent_session` теперь компилируются только
+при `feature = "desktop"` без `server`, но страница `page::PAGE`
+(`crates/hds-ui/src/page.rs`, одна константа-шаблон с разметкой и JS) по-прежнему
+содержит вкладку «Агент» в любой сборке.
+
+**Что сейчас.** В серверной сборке вкладка отрисовывается, а её запросы получают
+404 — пользователь видит мёртвый раздел; кроме того, в поставке остаётся большой
+блок JS-кода агента, который в этом профиле недостижим.
+
+**Что сделать.**
+
+1. Разбить шаблон на сегменты: общая часть + `PAGE_AGENT_TAB` (разметка вкладки) +
+   `PAGE_AGENT_JS` (скрипт вкладки и SSE-клиент). Сборка — функцией
+   `page::page()`, либо `concat!` с `cfg` на этапе компиляции.
+2. В серверной сборке (предикат `cfg(all(feature = "desktop", not(feature = "server")))`
+   ложен) вкладку и её JS не включать; `GET /` отдаёт страницу без `agtab`/`agmsg`.
+3. `pub const PAGE` и `pub const PAGE_USER` **сохранить**: их используют тесты
+   (`crates/hds-ui/tests/ui_user.rs` — `use hds_ui::{page, route_full, …}`), это
+   публичный API крейта. `PAGE` остаётся desktop-вариантом страницы.
+
+**Что обязано остаться без изменений (контракт).**
+
+| Контракт | Проверка |
+|---|---|
+| desktop-страница | побайтово та же (снимок `GET /` до и после, `tools/parity/out/` в `.gitignore`) |
+| `page::PAGE` / `page::PAGE_USER` | те же имена и доступность; тесты `ui_core`, `ui_user` |
+| server-страница | нет вкладки «Агент»; остальные разделы (статус, диагностика, MCP, транскрибация, анонимизация) на месте |
+
+**Риски.** `page.rs` — один огромный raw-string: разрезание легко сдвигает переводы
+строк. Поэтому снимок страницы обязателен; делать отдельным заходом, чтобы diff не
+смешивался с миграцией маршрутов шага 9.
+
+**Критерии приёмки.**
+
+```powershell
+cargo build -p hds-ui --no-default-features --features server
+cargo test  -p hds-ui --no-default-features --features server --test server_routes
+cargo test  -p hds-ui --lib --test ui_core --test ui_user
+```
+плюс проверка в `tests/server_routes.rs`: `GET /` в серверной сборке не содержит
+`agtab`/`agmsg`, а в desktop-сборке содержит.
+
+**Оценка:** 1–2 ч, **P3** — после шага 9 это последний «след» desktop-поставки в
+серверном бинаре, кроме зависимостей (см. B-5).
+
+---
+
+## B-4 — проброс фич desktop и server в `hds-cli` и установщики
+
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.2).
+`crates/hds-cli/Cargo.toml` объявляет `hds-ui = { path = "../hds-ui" }` — то есть с
+default-фичами (`desktop`). Критерий шага 9 проверяет сам крейт `hds-ui`; серверный
+**бинарь** `hds` собирается установщиками и по-прежнему тянет desktop-UI.
+
+**Что сделать.**
+
+1. `crates/hds-cli/Cargo.toml`:
+
+   ```toml
+   [features]
+   default = ["desktop"]
+   desktop = ["hds-ui/desktop"]
+   server  = ["hds-ui/server"]
+   ```
+   либо `hds-ui = { path = "../hds-ui", default-features = false }` + явные фичи —
+   главное, чтобы выбор профиля был один и тот же в CLI и UI.
+2. `installers/build_rust_release.ps1` — параметр профиля (`-Profile desktop|server`);
+   для серверного: `cargo build --release -p hds-cli --no-default-features --features server`.
+3. `installers/install_server.ps1` / `install_server.command` — берут серверный
+   артефакт (после появления параметра); desktop-установщики не меняются.
+
+**Что обязано остаться без изменений (контракт).**
+
+| Контракт | Где зафиксировано |
+|---|---|
+| имена, флаги, коды выхода команд CLI | `crates/hds-cli/src/cmd/*` |
+| вывод `hds search` / `hds ask` (текст и JSON) | этот файл, B-1 §B-1.3 |
+| поведение desktop-релиза | сборка без `--features` даёт то же, что сейчас |
+| `.ps1` без BOM — только ASCII | §5 `ARCHITECTURE_REFACTOR_HANDOFF.md` (PowerShell 5.1 читает ANSI) |
+
+**Риски.** Установщики общие для двух профилей: неверный default (например
+`default-features = false` без `features = ["desktop"]`) молча соберёт серверный
+бинарь в desktop-релизе. Защита — smoke после сборки: в серверном бинаре
+`GET /api/agent/projects` → 404, в desktop → не 404.
+
+**Критерии приёмки.**
+
+```powershell
+cargo build -p hds-cli --no-default-features --features server
+cargo build -p hds-cli --features desktop
+cargo test  -p hds-cli --test config_init
+```
+плюс сборка релиза обоих профилей установщиком и smoke на `/api/agent/projects`.
+
+**Оценка:** 1–2 ч, **P2** — без этого шаг 9 даёт выигрыш только на уровне крейта,
+а состав поставки остаётся прежним.
+
+---
+
+## B-5 — необязательные desktop-зависимости `hds-ui`
+
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.3):
+модули `agent`/`agent_session` под cfg, а зависимости `hds-agent`/`hds-anonymize` в
+`crates/hds-ui/Cargo.toml` остаются безусловными — транзитивные крейты компилируются
+и в серверной сборке.
+
+**Что сейчас (проверено по коду).**
+
+| Крейт | Кто использует в `hds-ui` | Условие компиляции |
+|---|---|---|
+| `hds-agent` | `src/agent.rs`, `src/agent_session.rs` | уже под `cfg(all(desktop, not(server)))` |
+| `hds-anonymize` | `src/agent_session.rs` **и** `src/anonymize.rs` | первый под cfg, **второй — всегда** (карточка «Анонимизация», маршруты `/api/anonymize/*`) |
+| `hds-extract`, `hds-index`, `hds-llama` | `lib.rs`, `transcribe.rs`, `tree.rs`, `config_edit.rs`, `status.rs` | всегда — к этому пункту не относятся |
+
+**Что сделать.**
+
+1. `hds-agent = { path = "../hds-agent", optional = true }`, фича
+   `desktop = ["dep:hds-agent"]`.
+2. `hds-anonymize` — **только после решения о судьбе карточки «Анонимизация»**: если
+   она тоже desktop-only (по смыслу P5 — да), её модуль и маршруты уходят под тот же
+   `cfg`, и тогда `hds-anonymize` тоже становится `optional` в `desktop`. Пока
+   карточка компилируется всегда, делать крейт optional нельзя.
+
+**Критерии приёмки.**
+
+```powershell
+cargo build -p hds-ui --no-default-features --features server
+cargo build -p hds-ui --features desktop
+cargo tree  -p hds-ui --no-default-features --features server -e normal | Select-String 'hds-agent'  # пусто
+cargo test  -p hds-ui --lib --test ui_core --test ui_user --test ui_auth
+```
+
+**Риски.** `optional`-зависимость без `dep:`-синтаксиса создаёт одноимённую неявную
+фичу (`hds-agent`) — опираться на неё нельзя: фича должна называться `desktop`,
+иначе `--features server` её не выключит.
+
+**Оценка:** 0,5–1 ч (только `hds-agent`) + отдельная задача на карточку
+анонимизации, **P3**.
+
+---
+
+## Связанные записи (не дублируются здесь)
+
+* **Замечания шага 9** ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6,
+  там же — проверки шага): вкладка «Агент» в HTML серверной сборки — **B-3**,
+  проброс фич `desktop`/`server` в `hds-cli` и установщики — **B-4**,
+  `optional`-зависимости desktop-части `hds-ui` — **B-5**.
+* **D-1** в [`ARCHITECTURE_REFACTOR_DEFECTS.md`](ARCHITECTURE_REFACTOR_DEFECTS.md) —
+  флакующая гонка `abort`/`busy` в агентской ветке. Исправление потребует
+  аккуратного захода (поведение остановки агента + детерминизация теста) и
+  сюда не входит.
+* **Наблюдения из отчёта о шагах 1–3** (§8):
+  пересборка `PROJECT_MAP.md` (`tools/gen_project_map.ps1`),
+  решение по неиспользуемым пока зависимостям `hds-agent` / `hds-anonymize`
+  в `hds-app` (добавлены по §3 «Шаг 2» под шаги 12–13).

@@ -8,6 +8,10 @@
 //! `HDS_CONFIG`/`HDS_ROOT`/`HDS_ANONYMIZE_*` — глобальные переменные процесса:
 //! тесты идут под одним мьютексом, каждый со своим временным каталогом.
 
+// Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3): панель «Настройки агента» живёт в
+// desktop-сборке — в серверной этот файл не компилируется.
+#![cfg(all(feature = "desktop", not(feature = "server")))]
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
