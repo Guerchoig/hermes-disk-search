@@ -29,20 +29,18 @@ pub mod user;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use hds_app::{IndexService, StartOutcome, WatchAction, WatchMessage, WatchOutcome, WatchSnapshot};
 use hds_core::config::{self, db_abs_path, dig, load, project_root, Config};
 use hds_core::{db, http};
-use hds_index::heartbeat::{self, HeartbeatFile};
-use hds_index::{Embedder, Sidecar};
 use serde_json::{json, Value};
 
-/// Запущена ли фоновая индексация этим UI-процессом.
-static INDEXING: AtomicBool = AtomicBool::new(false);
-
 /// Ответ маршрута: `(статус, content-type, тело)`.
-pub type Reply = (u16, &'static str, String);
+///
+/// Тот же тип, что `hds_app::agent_service::Reply` (шаг 17 плана): вкладка «Агент»
+/// строит ответ в прикладном слое, а UI пишет его в сокет.
+pub use hds_app::agent_service::ServiceReply as Reply;
 
 fn json_ok(v: Value) -> Reply {
     (200, "application/json", v.to_string())
@@ -147,17 +145,20 @@ fn connect_ro(cfg: &Config) -> Result<rusqlite::Connection, String> {
     }
 }
 
-fn sidecar() -> Result<Sidecar, String> {
-    let root = project_root();
-    let py = hds_extract::discover_python(&root)
-        .ok_or_else(|| format!("не найден интерпретатор воркера в {}", root.display()))?;
-    Sidecar::spawn(&py, &root, false).map_err(|e| e.message())
+/// Индексация сейчас идёт? (флаг процесса или heartbeat ≤ 30 с).
+///
+/// Логика — в [`hds_app::IndexService`] (шаг 16 плана). Если конфиг не читается,
+/// остаётся heartbeat — ровно то, что UI показывал раньше (статус вместо ошибки).
+pub fn index_running() -> bool {
+    match index_service() {
+        Ok(svc) => svc.running(),
+        Err(_) => hds_app::heartbeat_running(&project_root()),
+    }
 }
 
-/// Индексация сейчас идёт? (heartbeat или фоновой прогон этого процесса).
-pub fn index_running() -> bool {
-    INDEXING.load(Ordering::Relaxed)
-        || heartbeat::index_running(&HeartbeatFile::new(&project_root()), 30.0)
+/// Сервис индексации на процессном контексте (шаг 16 плана).
+fn index_service() -> Result<IndexService, String> {
+    routes::app_context().map(IndexService::new)
 }
 
 /// `/api/status`: состояние индекса + роли `llm-host` (из фасада `/internal/status`).
@@ -194,7 +195,7 @@ pub struct ReqHeaders {
     pub last_event_id: Option<String>,
 }
 
-/// `/api/diagnostics`: полный `hds check` (общий код `hds_index::diag::run_checks`,
+/// `/api/diagnostics`: полный `hds check` (общий код `hds_app::domain::run_checks`,
 /// тот же, что у `hds check`) плюс состояние резидентного `llm-host`
 /// (владельца портов 8010–8012).
 pub fn diagnostics_json() -> Value {
@@ -209,7 +210,7 @@ pub fn diagnostics_json() -> Value {
         }
     };
 
-    let mut checks: Vec<Value> = hds_index::diag::run_checks(&cfg)
+    let mut checks: Vec<Value> = hds_app::domain::run_checks(&cfg)
         .iter()
         .map(|c| json!({ "id": c.id, "status": c.status, "title": c.title, "msg": c.msg, "fix": c.fix }))
         .collect();
@@ -252,54 +253,71 @@ pub fn ask_json(question: &str) -> Value {
 }
 
 /// Управление индексацией (`start`/`stop`/`pause`/`resume`).
+///
+/// `stop`/`pause`/`resume` — это файлы-сигналы в корне проекта: они работали и
+/// при нечитаемом конфиге, поэтому при сбое контекста пишем их напрямую.
+/// `start` — фоновый прогон через [`hds_app::IndexService`] (как и раньше —
+/// поток этого процесса, не демон).
 pub fn index_action(action: &str, full: bool) -> Value {
     let root = project_root();
     match action {
         "stop" => {
-            let _ = std::fs::write(root.join("index.stop"), b"");
+            match index_service() {
+                Ok(svc) => {
+                    let _ = svc.stop();
+                }
+                Err(_) => {
+                    let _ = std::fs::write(root.join("index.stop"), b"");
+                }
+            }
             json!({ "ok": true, "msg": "сигнал остановки отправлен" })
         }
         "pause" => {
-            let _ = std::fs::write(root.join("index.pause"), b"");
+            match index_service() {
+                Ok(svc) => {
+                    let _ = svc.set_paused(true);
+                }
+                Err(_) => {
+                    let _ = std::fs::write(root.join("index.pause"), b"");
+                }
+            }
             json!({ "ok": true, "msg": "индексация на паузе" })
         }
         "resume" => {
-            let _ = std::fs::remove_file(root.join("index.pause"));
+            match index_service() {
+                Ok(svc) => {
+                    let _ = svc.set_paused(false);
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_file(root.join("index.pause"));
+                }
+            }
             json!({ "ok": true, "msg": "пауза снята" })
         }
         "start" => {
-            if index_running() {
-                return json!({ "ok": false, "msg": "индексация уже идёт" });
+            let svc = match index_service() {
+                Ok(s) => s,
+                Err(e) => {
+                    return json!({ "ok": false, "msg": format!("ошибка конфигурации: {e}") });
+                }
+            };
+            match svc.start(full) {
+                Ok(StartOutcome::AlreadyRunning) => {
+                    json!({ "ok": false, "msg": "индексация уже идёт" })
+                }
+                Ok(StartOutcome::Started) => json!({
+                    "ok": true,
+                    "msg": if full {
+                        "запущена полная индексация"
+                    } else {
+                        "запущена инкрементальная индексация"
+                    }
+                }),
+                Err(e) => json!({ "ok": false, "msg": e.message() }),
             }
-            INDEXING.store(true, Ordering::Relaxed);
-            std::thread::spawn(move || {
-                let _ = run_index_bg(full);
-                INDEXING.store(false, Ordering::Relaxed);
-            });
-            json!({ "ok": true, "msg": if full { "запущена полная индексация" } else { "запущена инкрементальная индексация" } })
         }
         other => json!({ "ok": false, "msg": format!("неизвестное действие: {other}") }),
     }
-}
-
-fn run_index_bg(full: bool) -> Result<(), String> {
-    let cfg = load().map_err(|e| e.message())?;
-    let conn = connect(&cfg)?;
-    let emb = Embedder::from_config(&cfg);
-    let stop = project_root().join("index.stop");
-    if stop.exists() {
-        let _ = std::fs::remove_file(&stop);
-    }
-    let side = sidecar()?;
-    let args = hds_index::RunIndexArgs {
-        full,
-        prune: true,
-        quiet: true,
-        ..Default::default()
-    };
-    let r = hds_index::pipeline::run_index(&conn, &cfg, &emb, &side, &side, &args);
-    side.shutdown();
-    r.map(|_| ()).map_err(|e| e.message())
 }
 
 /// Базовый `(host, port)` фасада `llm-host` из `chat.base_url`.
@@ -307,7 +325,7 @@ fn llm_host_addr(cfg: &Config) -> Option<(String, u16)> {
     let base = dig(cfg, "chat.base_url")
         .and_then(|v| v.as_str())
         .unwrap_or("http://127.0.0.1:8010/v1");
-    hds_index::embed::split_base(base)
+    hds_app::domain::split_base(base)
         .ok()
         .map(|(h, p, _)| (h, p))
 }
@@ -319,29 +337,9 @@ fn llm_host_healthy(host: &str, port: u16, timeout: std::time::Duration) -> bool
     )
 }
 
-/// Найти исполняемый файл по списку имён: рядом с текущим exe, затем `bin/`,
-/// `target/release`, `target/debug` (dev-дерево).
-pub(crate) fn find_exe(names: &[&str]) -> Option<std::path::PathBuf> {
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(cur) = std::env::current_exe() {
-        if let Some(d) = cur.parent() {
-            dirs.push(d.to_path_buf());
-        }
-    }
-    let root = project_root();
-    dirs.push(root.join("bin"));
-    dirs.push(root.join("target").join("release"));
-    dirs.push(root.join("target").join("debug"));
-    for d in dirs {
-        for n in names {
-            let c = d.join(n);
-            if c.is_file() {
-                return Some(c);
-            }
-        }
-    }
-    None
-}
+// Хелперы запуска процессов живут в `hds-app` (шаг 16 плана) — здесь реэкспорт,
+// чтобы `transcribe.rs` и перезапуск резидента продолжали звать `crate::{…}`.
+pub(crate) use hds_app::process::{find_exe, hds_exe, spawn_detached, wait_file};
 
 /// Путь к бинарю резидента `llm_host(.exe)`: рядом с текущим `hds`, иначе
 /// `bin/` → `target/release/` → `target/debug/` (dev-дерево).
@@ -415,196 +413,125 @@ fn terminate_process(pid: u32) -> bool {
     }
 }
 
-/// Запустить процесс **detached** (без окна, без наследования stdio) — общий путь для
-/// резидента `llm-host` и обоих демонов (автотранскрибации и индексации).
-pub(crate) fn spawn_detached(
-    exe: &std::path::Path,
-    args: &[&str],
-    cwd: &std::path::Path,
-) -> Result<u32, String> {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(args)
-        .current_dir(cwd)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    cmd.spawn().map(|c| c.id()).map_err(|e| e.to_string())
-}
-
-/// Дождаться нужного состояния файла-сигнала — не дольше `secs` секунд.
-pub(crate) fn wait_file(path: &std::path::Path, want_present: bool, secs: u64) -> bool {
-    for _ in 0..secs.saturating_mul(4).max(1) {
-        if path.exists() == want_present {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    path.exists() == want_present
-}
-
-/// Путь к бинарю `hds(.exe)`: UI обычно запущен внутри него (`hds ui`), поэтому
-/// сначала проверяем текущий процесс, затем — поиск рядом / `bin` / `target`.
-pub(crate) fn hds_exe() -> Option<std::path::PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["hds.exe", "hds"]
-    } else {
-        &["hds", "hds.exe"]
-    };
-    if let Ok(cur) = std::env::current_exe() {
-        if let Some(n) = cur.file_name().and_then(|n| n.to_str()) {
-            if names.contains(&n) {
-                return Some(cur);
-            }
-        }
-    }
-    find_exe(names)
-}
-
 // --- Демон индексации (`hds watch`): статус и управление из UI -------------------
 
 /// Статус демона индексации: `watch.lock` (с распознаванием устаревшего) плюс
 /// состояние самой индексации по heartbeat / `index.pause` / `index.stop`.
+///
+/// Снимок собирает [`hds_app::IndexService::watch_status`]; при нечитаемом
+/// конфиге — тот же деградированный вид (пустые корни), что был раньше.
 pub fn watch_status() -> Value {
-    let root = project_root();
-    let lock = root.join("watch.lock");
-    let stale = lock.exists() && hds_index::watch::lock_is_stale(&lock);
-    let running = lock.exists() && !stale;
-    let pid = std::fs::read_to_string(&lock)
-        .ok()
-        .and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|_| running);
-    let cfg = load().unwrap_or(Config::Null);
-    // TR-4.1: при `agent.enabled` корни заданы агентом — показываем их и не
-    // даём менять (страница настроек блокирует поле и кнопку сохранения).
-    let agent_roots = hds_core::roots::agent_enabled(&cfg);
-    let roots: Vec<String> = hds_core::roots::effective_roots(&cfg)
-        .into_iter()
-        .map(|r| r.path)
-        .collect();
+    match index_service() {
+        Ok(svc) => watch_snapshot_json(&svc.watch_status()),
+        Err(_) => watch_snapshot_json(&hds_app::watch_snapshot(
+            &Config::Null,
+            &project_root(),
+            index_running(),
+        )),
+    }
+}
+
+/// JSON снимка демона — прежние ключи `watch_status` из UI.
+fn watch_snapshot_json(snap: &WatchSnapshot) -> Value {
     json!({
-        "running": running,
-        "stale": stale,
-        "pid": pid,
-        "lock": lock.display().to_string(),
-        "stop_requested": root.join("index.stop").exists(),
-        "paused": root.join("index.pause").exists(),
-        "indexing": index_running(),
-        "roots": roots,
-        "agent_roots": agent_roots,
-        "agent_root": hds_core::roots::agent_root(&cfg),
+        "running": snap.running,
+        "stale": snap.stale,
+        "pid": snap.pid,
+        "lock": snap.lock,
+        "stop_requested": snap.stop_requested,
+        "paused": snap.paused,
+        "indexing": snap.indexing,
+        "roots": snap.roots,
+        "agent_roots": snap.agent_roots,
+        "agent_root": snap.agent_root,
     })
 }
 
-/// Мягкая остановка демона индексации: пишем `index.stop` и ждём ухода процесса.
-///
-/// `index.stop` проверяется в конвейере **перед каждым файлом** (`pipeline::run_index`),
-/// а до цикла идёт обход дерева (`collect_files`) — поэтому в худшем случае watcher
-/// уходит не мгновенно. Поведение:
-/// * процесс уже не запущен → `ok`, `pending: false`;
-/// * вышел за отведённые секунды → `ok`, `pending: false`, «остановлен»;
-/// * ещё не вышел → тоже `ok` (файл-сигнал уже стоит, выход произойдёт на ближайшей
-///   безопасной точке), но `pending: true` — UI показывает это честно.
-fn stop_watch(lock: &std::path::Path, stop: &std::path::Path, secs: u64) -> Value {
-    if !watch_status()["running"].as_bool().unwrap_or(false) {
-        let _ = std::fs::remove_file(stop);
-        return json!({ "ok": true, "pending": false, "msg": "демон индексации не запущен",
-            "status": watch_status() });
+/// JSON результата действия: `{ok,pending,msg[,status]}` — как раньше.
+fn watch_outcome_json(out: WatchOutcome) -> Value {
+    let mut body = json!({
+        "ok": out.ok,
+        "pending": out.pending,
+        "msg": watch_message_text(&out.message),
+    });
+    if let Some(status) = out.status.as_ref() {
+        body["status"] = watch_snapshot_json(status);
     }
-    if let Err(e) = std::fs::write(stop, b"") {
-        return json!({ "ok": false, "pending": false,
-            "msg": format!("не создать {}: {e}", stop.display()) });
+    body
+}
+
+/// Текст сообщения — дословно прежние строки `watch_json`/`stop_watch`.
+fn watch_message_text(message: &WatchMessage) -> String {
+    match message {
+        WatchMessage::StopNotRunning => "демон индексации не запущен".to_string(),
+        WatchMessage::StopWriteFailed { path, error } => format!("не создать {path}: {error}"),
+        WatchMessage::Stopped => "демон индексации остановлен".to_string(),
+        WatchMessage::StopPending {
+            indexing,
+            wait_secs,
+        } => {
+            if *indexing {
+                "остановка запрошена: идёт индексация — watcher завершится сразу после текущего \
+                 файла (index.stop уже стоит)"
+                    .to_string()
+            } else {
+                format!(
+                    "остановка запрошена (index.stop): watcher завершится на ближайшей проверке \
+                     — за {wait_secs} с не успел (идёт обход дерева)"
+                )
+            }
+        }
+        WatchMessage::StartAlreadyRunning => "демон индексации уже запущен".to_string(),
+        WatchMessage::StartNoRoots => {
+            "в config.yaml не заданы index.roots — watcher выйдет сразу".to_string()
+        }
+        WatchMessage::StartExeNotFound => {
+            "не найден бинарь hds (рядом с UI / bin / target/{release,debug})".to_string()
+        }
+        WatchMessage::StartSpawnFailed { exe, error } => format!("не запустить {exe}: {error}"),
+        WatchMessage::StartLockTimeout { wait_secs } => format!(
+            "watcher не занял watch.lock за {wait_secs} с — проверьте index.roots \
+             и доступность дисков"
+        ),
+        WatchMessage::Started => "демон индексации запущен".to_string(),
+        WatchMessage::RestartPending => {
+            "текущий watcher ещё завершается (index.stop стоит) — повторите \
+             перезапуск чуть позже"
+                .to_string()
+        }
+        WatchMessage::Restarted { inner } => format!("перезапуск: {}", watch_message_text(inner)),
     }
-    if wait_file(lock, false, secs) {
-        return json!({ "ok": true, "pending": false, "msg": "демон индексации остановлен",
-            "status": watch_status() });
-    }
-    let busy = watch_status()["indexing"].as_bool().unwrap_or(false);
-    json!({ "ok": true, "pending": true,
-        "msg": if busy {
-            "остановка запрошена: идёт индексация — watcher завершится сразу после текущего \
-             файла (index.stop уже стоит)".to_string()
-        } else {
-            format!("остановка запрошена (index.stop): watcher завершится на ближайшей проверке \
-                     — за {secs} с не успел (идёт обход дерева)")
-        },
-        "status": watch_status() })
 }
 
 /// Управление демоном индексации из UI: `start` | `stop` | `restart` | `status`.
 ///
-/// Симметрично демону автотранскрибации (`transcribe::daemon_json`):
-/// * запуск — detached `<hds.exe> watch` (дубль невозможен: `watch.lock`); при старте
-///   снимаем `index.stop` (иначе новый watcher завершится сразу) и устаревший lock;
-/// * остановка — мягкая ([`stop_watch`]): `index.stop`, честный `pending`, если процесс
-///   ещё занят (задача Планировщика такой выход **не** перезапускает).
+/// Поведение — [`hds_app::IndexService::watch`] (шаг 16 плана): мягкая остановка
+/// с честным `pending`, detached-запуск с проверкой `watch.lock`, перезапуск с
+/// ожиданием 45 с. Здесь только рендер JSON и прежние тексты сообщений.
 pub fn watch_json(action: &str) -> Value {
-    let root = project_root();
-    let lock = root.join("watch.lock");
-    let stop = root.join("index.stop");
-    match action.trim() {
-        "" | "status" => watch_status(),
-        "stop" => stop_watch(&lock, &stop, 15),
-        "start" => {
-            let st = watch_status();
-            if st["running"].as_bool().unwrap_or(false) {
-                return json!({ "ok": false, "msg": "демон индексации уже запущен", "status": st });
-            }
-            if st["roots"].as_array().map(|a| a.is_empty()).unwrap_or(true) {
-                return json!({ "ok": false,
-                    "msg": "в config.yaml не заданы index.roots — watcher выйдет сразу",
-                    "status": st });
-            }
-            let _ = std::fs::remove_file(&lock); // устаревший lock не мешает старту
-            let _ = std::fs::remove_file(&stop); // иначе новый watcher завершится сразу
-            let Some(exe) = hds_exe() else {
-                return json!({ "ok": false,
-                    "msg": "не найден бинарь hds (рядом с UI / bin / target/{release,debug})" });
-            };
-            if let Err(e) = spawn_detached(&exe, &["watch"], &root) {
-                return json!({ "ok": false, "msg": format!("не запустить {}: {e}", exe.display()) });
-            }
-            if !wait_file(&lock, true, 15) {
-                return json!({ "ok": false,
-                    "msg": "watcher не занял watch.lock за 15 с — проверьте index.roots \
-                            и доступность дисков",
-                    "status": watch_status() });
-            }
-            json!({ "ok": true, "msg": "демон индексации запущен", "status": watch_status() })
+    let action = action.trim();
+    match action {
+        // Статус и неизвестное действие не требуют контекста: статус умеет
+        // деградировать до пустых корней, как раньше.
+        "" | "status" => return watch_status(),
+        "start" | "stop" | "restart" => {}
+        other => {
+            return json!({ "ok": false,
+                "msg": format!("неизвестное действие: {other} (start|stop|restart|status)") });
         }
-        "restart" => {
-            // для перезапуска ждём дольше: законный случай — длинный обход/индексация
-            let stopped = stop_watch(&lock, &stop, 45);
-            if !stopped["ok"].as_bool().unwrap_or(false) {
-                return stopped;
-            }
-            if stopped["pending"].as_bool().unwrap_or(false) {
-                return json!({ "ok": false,
-                    "msg": "текущий watcher ещё завершается (index.stop стоит) — повторите \
-                            перезапуск чуть позже",
-                    "status": watch_status() });
-            }
-            let mut res = watch_json("start");
-            res["msg"] = json!(format!(
-                "перезапуск: {}",
-                res["msg"].as_str().unwrap_or("готово")
-            ));
-            res
-        }
-        other => json!({ "ok": false,
-            "msg": format!("неизвестное действие: {other} (start|stop|restart|status)") }),
+    }
+    let svc = match index_service() {
+        Ok(s) => s,
+        Err(e) => return json!({ "ok": false, "msg": e }),
+    };
+    let outcome = match action {
+        "stop" => svc.watch(WatchAction::Stop),
+        "start" => svc.watch(WatchAction::Start),
+        _ => Ok(svc.watch_timeout(WatchAction::Restart, hds_app::RESTART_STOP_WAIT_SECS)),
+    };
+    match outcome {
+        Ok(out) => watch_outcome_json(out),
+        Err(e) => json!({ "ok": false, "msg": e.message() }),
     }
 }
 

@@ -47,7 +47,7 @@ pub fn llm_host_status(cfg: &Config) -> Value {
     let base = dig(cfg, "chat.base_url")
         .and_then(|v| v.as_str())
         .unwrap_or("http://127.0.0.1:8010/v1");
-    let (host, port, _) = match hds_index::embed::split_base(base) {
+    let (host, port, _) = match hds_app::domain::split_base(base) {
         Ok(x) => x,
         Err(_) => return json!({ "up": false }),
     };

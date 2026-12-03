@@ -5,7 +5,7 @@
 //! * **имя файла разрешается строго внутри `out_dir`** (§8.3): запрещены `..`,
 //!   абсолютные пути, разделители каталогов, `:`/устройства; финальная проверка —
 //!   через `canonicalize` (уход по репарс-точкам тоже исключается);
-//! * метки спикеров распознаёт **общий рукописный сканер** `hds_index::detect_speaker_slots`
+//! * метки спикеров распознаёт **общий рукописный сканер** `hds_app::domain::detect_speaker_slots`
 //!   (§5.4 — без `regex`), поэтому UI и демон видят одни и те же токены;
 //! * подстановка **частичная**: пустое имя или совпадающее с меткой — пропускается;
 //! * запись **атомарная** (temp + `replace_file`), перед ней — копия `.bak`
@@ -18,9 +18,11 @@
 
 use std::path::{Path, PathBuf};
 
+use hds_app::domain::{
+    append_queue, detect_speaker_slots, job_for, AutoTranscribeConfig, FileMeta,
+    DEFAULT_OUT_FORMAT, DEFAULT_UNASSIGNED_LABEL,
+};
 use hds_core::config::{dig, load, profile, project_root, replace_file, Config};
-use hds_index::autotranscribe::{self, AutoTranscribeConfig, FileMeta};
-use hds_index::transcribe::{detect_speaker_slots, DEFAULT_OUT_FORMAT, DEFAULT_UNASSIGNED_LABEL};
 use serde_json::{json, Value};
 
 /// Предел чтения файла в превью (защита от гигантских выходов).
@@ -478,7 +480,7 @@ fn find_source(at: &AutoTranscribeConfig, stem: &str) -> Option<PathBuf> {
         .filter(|p| {
             p.is_file()
                 && p.file_stem().and_then(|s| s.to_str()) == Some(stem)
-                && hds_index::kinds::kind_of_path(p) == Some("media")
+                && hds_app::domain::kind_of_path(p) == Some("media")
         })
         .collect();
     found.sort();
@@ -511,10 +513,7 @@ pub fn apply_json(name: &str) -> Value {
     let Some(meta) = FileMeta::of(&src) else {
         return json!({ "ok": false, "error": "не прочитать исходник" });
     };
-    if let Err(e) = autotranscribe::append_queue(
-        &at.queue_file,
-        &autotranscribe::job_for(&src, meta, "pending"),
-    ) {
+    if let Err(e) = append_queue(&at.queue_file, &job_for(&src, meta, "pending")) {
         return json!({ "ok": false, "error": format!("журнал очереди: {}", e.message()) });
     }
     let daemon = project_root().join("transcribe.lock").exists();
@@ -581,7 +580,7 @@ pub fn daemon_status() -> Value {
     let at = AutoTranscribeConfig::from_config(&cfg);
     let root = project_root();
     let lock = root.join("transcribe.lock");
-    let stale = lock.exists() && hds_index::watch::lock_is_stale(&lock);
+    let stale = lock.exists() && !hds_app::process::daemon_alive(&lock);
     let running = lock.exists() && !stale;
     let pid = std::fs::read_to_string(&lock)
         .ok()

@@ -257,7 +257,11 @@ impl<W: PoolWorker> Drop for PooledSidecar<W> {
 }
 
 /// Поднять боевого воркера извлечения (текст ошибки — как в `AppContext`).
-fn spawn_sidecar(root: &Path) -> Result<Sidecar> {
+///
+/// Публичная точка запуска: ею пользуются и пул ([`SidecarPool::new`]), и
+/// пакетные операции интерфейсов (переиндексация/фоновая индексация в
+/// `hds-mcp::tools`), где воркер нужен на один прогон, а не из пула.
+pub fn spawn_sidecar(root: &Path) -> Result<Sidecar> {
     let py = hds_extract::discover_python(root).ok_or_else(|| {
         CoreError::Other(format!(
             "не найден интерпретатор воркера в {}",

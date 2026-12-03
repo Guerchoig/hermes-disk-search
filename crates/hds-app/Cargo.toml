@@ -16,12 +16,11 @@ hds-core = { path = "../hds-core" }
 hds-index = { path = "../hds-index" }
 hds-search = { path = "../hds-search" }
 hds-extract = { path = "../hds-extract" }
-# Задел на шаги 12–13 плана (agent_service: проекты, зеркало, решения по
-# результатам агента) — состав зависимостей зафиксирован §3 «Шаг 2».
+# Шаг 17 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): вкладка «Агент» целиком
+# (agent_service/agent_session) — use case-ы прикладного слоя, поэтому `hds-agent`
+# и `hds-anonymize` здесь используются по назначению, а не «в задел».
 hds-agent = { path = "../hds-agent" }
 hds-anonymize = { path = "../hds-anonymize" }
 rusqlite.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
 serde_yaml.workspace = true

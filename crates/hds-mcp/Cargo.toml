@@ -7,11 +7,12 @@ rust-version.workspace = true
 
 [dependencies]
 hds-core = { path = "../hds-core" }
-hds-index = { path = "../hds-index" }
 hds-search = { path = "../hds-search" }
-hds-extract = { path = "../hds-extract" }
 # Шаг 5 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — тонкий слой над
 # `SearchService`, одного экземпляра логики на все интерфейсы.
+# Шаг 16 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация/демон/диагностика —
+# тоже через `hds-app` (`IndexService`), поэтому прямых зависимостей `hds-index`
+# и `hds-extract` здесь больше нет.
 hds-app = { path = "../hds-app" }
 rusqlite.workspace = true
 serde_json.workspace = true

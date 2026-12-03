@@ -23,6 +23,9 @@ hds-anonymize = { path = "../hds-anonymize" }
 hds-agent = { path = "../hds-agent" }
 hds-clip = { path = "../hds-clip" }
 hds-search = { path = "../hds-search" }
+# B-1: `hds search`/`hds ask` — use case-ы прикладного слоя (`SearchService`),
+# а не своя сборка конфига/БД/воркера.
+hds-app = { path = "../hds-app" }
 hds-mcp = { path = "../hds-mcp" }
 hds-ui = { path = "../hds-ui" }
 rusqlite.workspace = true

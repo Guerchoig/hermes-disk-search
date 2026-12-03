@@ -45,8 +45,19 @@ impl SearchService {
         limit: usize,
         kinds: Option<&[String]>,
     ) -> Result<Vec<SearchResult>> {
+        self.search_with(query, limit, kinds, LimitPolicy::Clamp)
+    }
+
+    /// То же с явной политикой лимита (CLI передаёт `--limit` как есть).
+    pub fn search_with(
+        &self,
+        query: &str,
+        limit: usize,
+        kinds: Option<&[String]>,
+        policy: LimitPolicy,
+    ) -> Result<Vec<SearchResult>> {
         let conn = self.ctx.connect()?;
-        self.search_in(&conn, query, limit, kinds)
+        self.search_in_with(&conn, query, limit, kinds, policy)
     }
 
     /// То же по уже открытому соединению (когда вызывающему нужна та же БД для
@@ -58,6 +69,21 @@ impl SearchService {
         limit: usize,
         kinds: Option<&[String]>,
     ) -> Result<Vec<SearchResult>> {
+        self.search_in_with(conn, query, limit, kinds, LimitPolicy::Clamp)
+    }
+
+    /// Поиск по открытому соединению с политикой лимита.
+    ///
+    /// `AsIs` нужен CLI: `hds search --limit 100` исторически возвращал 100
+    /// фрагментов, а контракт инструментов (UI/MCP) — `1..=MAX_LIMIT`.
+    pub fn search_in_with(
+        &self,
+        conn: &Connection,
+        query: &str,
+        limit: usize,
+        kinds: Option<&[String]>,
+        policy: LimitPolicy,
+    ) -> Result<Vec<SearchResult>> {
         let side = self.ctx.sidecar()?;
         Ok(hds_search::search(
             conn,
@@ -67,18 +93,34 @@ impl SearchService {
             query,
             kinds,
             self.ctx.project_filter(),
-            clamp_limit(limit),
+            policy.apply(limit),
         ))
     }
 
     /// RAG-ответ по содержимому файлов (поиск → контекст → чат-роль).
     pub fn ask(&self, question: &str, limit: usize) -> Result<Answer> {
+        self.ask_with(question, limit, LimitPolicy::Clamp)
+    }
+
+    /// То же с явной политикой лимита.
+    pub fn ask_with(&self, question: &str, limit: usize, policy: LimitPolicy) -> Result<Answer> {
         let conn = self.ctx.connect()?;
-        self.ask_in(&conn, question, limit)
+        self.ask_in_with(&conn, question, limit, policy)
     }
 
     /// То же по уже открытому соединению.
     pub fn ask_in(&self, conn: &Connection, question: &str, limit: usize) -> Result<Answer> {
+        self.ask_in_with(conn, question, limit, LimitPolicy::Clamp)
+    }
+
+    /// RAG-ответ по открытому соединению с политикой лимита.
+    pub fn ask_in_with(
+        &self,
+        conn: &Connection,
+        question: &str,
+        limit: usize,
+        policy: LimitPolicy,
+    ) -> Result<Answer> {
         let side = self.ctx.sidecar()?;
         Ok(hds_search::ask(
             conn,
@@ -87,19 +129,30 @@ impl SearchService {
             &self.ctx.cfg,
             question,
             self.ctx.project_filter(),
-            clamp_limit(limit),
+            policy.apply(limit),
         ))
     }
+}
 
-    /// Предупреждение об отставании индекса проекта анонимной зоны (TR-4.7).
-    ///
-    /// Пусто, когда отставания нет или посчитать его не удалось: сбой подсчёта
-    /// не должен превращать поиск в ошибку (поведение `hds-mcp`).
-    pub fn lag_note(&self, project: &str) -> String {
-        let Ok(conn) = self.ctx.connect() else {
-            return String::new();
-        };
-        lag_note(&conn, &self.ctx.cfg, project)
+/// Политика приведения `limit` при вызове сервиса.
+///
+/// * [`LimitPolicy::Clamp`] — контракт инструментов UI/MCP: `1..=MAX_LIMIT`;
+/// * [`LimitPolicy::AsIs`] — CLI: `hds search --limit N` передавал `N` как есть
+///   и до перевода на сервис; сохраняем это поведение (B-1 §7.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitPolicy {
+    /// Обрезать до `1..=MAX_LIMIT`.
+    Clamp,
+    /// Передать лимит без изменений.
+    AsIs,
+}
+
+impl LimitPolicy {
+    fn apply(self, limit: usize) -> usize {
+        match self {
+            LimitPolicy::Clamp => clamp_limit(limit),
+            LimitPolicy::AsIs => limit,
+        }
     }
 }
 
@@ -239,6 +292,15 @@ mod tests {
         assert_eq!(clamp_limit(8), 8);
         assert_eq!(clamp_limit(MAX_LIMIT), MAX_LIMIT);
         assert_eq!(clamp_limit(1000), MAX_LIMIT);
+    }
+
+    /// Политика лимита (B-1): UI/MCP обрезают до `MAX_LIMIT`, CLI — как есть.
+    #[test]
+    fn limit_policy_clamps_only_interfaces() {
+        assert_eq!(LimitPolicy::Clamp.apply(100), MAX_LIMIT);
+        assert_eq!(LimitPolicy::Clamp.apply(0), 1);
+        assert_eq!(LimitPolicy::AsIs.apply(100), 100);
+        assert_eq!(LimitPolicy::AsIs.apply(0), 0);
     }
 
     #[test]

@@ -638,6 +638,7 @@ version = "0.1.0"
 dependencies = [
  "hds-agent",
  "hds-anonymize",
+ "hds-app",
  "hds-clip",
  "hds-core",
  "hds-diarize",
@@ -749,8 +750,6 @@ version = "0.1.0"
 dependencies = [
  "hds-app",
  "hds-core",
- "hds-extract",
- "hds-index",
  "hds-search",
  "rusqlite",
  "serde",
@@ -795,8 +794,6 @@ dependencies = [
  "hds-anonymize",
  "hds-app",
  "hds-core",
- "hds-extract",
- "hds-index",
  "hds-llama",
  "hds-search",
  "rusqlite",

@@ -7,23 +7,26 @@ rust-version.workspace = true
 
 [dependencies]
 hds-core = { path = "../hds-core" }
-hds-index = { path = "../hds-index" }
 hds-search = { path = "../hds-search" }
 # Шаг 4 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — через прикладной слой
 # (`SearchService`), а не своей копией логики; отсюда же берётся `AppContext`.
 hds-app = { path = "../hds-app" }
-hds-extract = { path = "../hds-extract" }
+# Шаг 16 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация, демон и
+# диагностика — через `hds-app` (`IndexService`/`domain`); прямых зависимостей
+# `hds-index` и `hds-extract` у интерфейса больше нет (§2.2).
 # P5 (PLAN_ANONYMIZER_SIDECAR §2.5): карточка «Анонимизация» — типизированный
 # клиент Python-воркера, обход папки и GPU-lease.
 hds-anonymize = { path = "../hds-anonymize" }
 hds-llama = { path = "../hds-llama" }
-# A5.1: вкладка «Агент» — проекты, состояние зеркала и файлы реестра поверх
-# `hds-agent` (реестр артефактов, проекты, настройки); чат и решения — A5.2…A5.6.
-hds-agent = { path = "../hds-agent" }
 walkdir.workspace = true
 serde_yaml.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# Интеграционные тесты вкладки «Агент» сами собирают стенд и реестр —
+# в проде UI от `hds-agent` больше не зависит (шаг 17 плана).
+hds-agent = { path = "../hds-agent" }
 
 [features]
 # Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 9»): профиль сборки.

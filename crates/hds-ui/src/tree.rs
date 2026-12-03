@@ -69,7 +69,7 @@ fn disk_index(
             .and_then(|e| e.to_str())
             .map(|e| format!(".{}", e.to_lowercase()))
             .unwrap_or_default();
-        if hds_index::kinds::kind_of(&ext).is_none() {
+        if hds_app::domain::kind_of(&ext).is_none() {
             continue;
         }
         let dir = entry

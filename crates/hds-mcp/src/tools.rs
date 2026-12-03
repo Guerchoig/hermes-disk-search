@@ -1,53 +1,20 @@
 //! MCP-инструменты disk-search — порт `hds/mcp_server.py`: поиск, RAG, статус,
 //! индексация. Возвращают готовые строки (как Python-инструменты).
+//!
+//! Индексация — через [`hds_app::IndexService`] (шаг 16 плана): своего флага
+//! «идёт», своего `connect`/`connect_ro` и своего запуска sidecar здесь больше
+//! нет; тексты ответов инструментов прежние.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use hds_app::{parse_kinds, SearchService};
+use hds_app::{parse_kinds, IndexService, ReindexError, SearchService, StartOutcome};
 use hds_core::access::AuthCtx;
-use hds_core::config::{self, db_abs_path, dig, load, project_root, Config};
-use hds_core::db;
-use hds_index::heartbeat::{self, HeartbeatFile};
-use hds_index::{Embedder, RunIndexArgs, Sidecar};
+use hds_core::config::project_root;
 
-/// Запущена ли фоновая индексация этим процессом MCP (порт `_idx_state["running"]`).
-static INDEXING: AtomicBool = AtomicBool::new(false);
-
-/// Подключение к БД **писателя** (порт `_conn`; `reindex_path`/`run_indexing`).
-fn connect(cfg: &Config) -> Result<rusqlite::Connection, String> {
-    let dim = dig(cfg, "embedding.dim")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(1024);
-    let opts = db::DbOptions {
-        busy_timeout_ms: config::db_busy_timeout_ms(cfg),
-        journal_mode: config::db_journal_mode(cfg),
-    };
-    db::open_rw(&db_abs_path(cfg), dim, &opts).map_err(|e| e.message())
-}
-
-/// Подключение к БД **читателя**: при `db.read_only_conns` (server-дефолт) —
-/// read-only соединение без DDL; иначе прежнее rw-поведение (desktop, M4 T1).
-/// Читатели: `search_local_files`, `ask_my_files`, `index_status`.
-fn connect_ro(cfg: &Config) -> Result<rusqlite::Connection, String> {
-    if config::db_read_only_conns(cfg) {
-        let opts = db::DbOptions {
-            busy_timeout_ms: config::db_busy_timeout_ms(cfg),
-            journal_mode: config::db_journal_mode(cfg),
-        };
-        db::open_ro(&db_abs_path(cfg), &opts).map_err(|e| e.message())
-    } else {
-        connect(cfg)
-    }
-}
-
-/// Запустить Python-воркер (лемматизация/извлечение) — как `build_sidecar` в CLI.
-/// Для пакетных операций (индексация/переиндексация): отдельный процесс,
-/// владелец глушит его после работы.
-fn sidecar(root: &Path) -> Result<Sidecar, String> {
-    let py = hds_extract::discover_python(root)
-        .ok_or_else(|| format!("не найден интерпретатор воркера в {}", root.display()))?;
-    Sidecar::spawn(&py, root, false).map_err(|e| e.message())
+/// Сервис индексации на процессном контексте (шаг 16 плана).
+///
+/// Контекст тот же, что у поиска (`hds_app::app_context`): один на процесс и
+/// пересобирается при изменении `config.yaml`.
+fn index_service() -> Result<IndexService, String> {
+    hds_app::app_context().map(IndexService::new)
 }
 
 /// Сервис поиска/RAG с фильтром проектов токена (шаг 5 плана).
@@ -82,7 +49,7 @@ pub fn search_local_files(
         Err(e) => return format!("База данных недоступна: {}", e.message()),
     };
     let kinds_v = parse_kinds(kinds);
-    let lim = limit.clamp(1, 30) as usize;
+    let lim = hds_app::clamp_limit(limit.max(1) as usize);
     let res = match svc.search_in(&conn, query, lim, kinds_v.as_deref()) {
         Ok(r) => r,
         Err(e) => return format!("Воркер извлечения/лемматизации: {}", e.message()),
@@ -101,7 +68,7 @@ pub fn search_local_files(
     }
     // Выдача упёрлась в лимит → это заведомо не весь результат: подсказываем
     // повторить поиск шире, иначе модель выдаёт первые N фрагментов за полный ответ.
-    let capped = res.len() as i64 >= limit.clamp(1, 30) && res.len() < 30;
+    let capped = res.len() >= lim && res.len() < hds_app::MAX_LIMIT;
     let next = if scope.is_agent() {
         // На маршруте агента локальной генерации нет: ответ синтезирует модель.
         " Ответ синтезируйте сами по фрагментам и укажите путь файла и страницу."
@@ -138,7 +105,7 @@ pub fn ask_my_files(auth: Option<&AuthCtx>, question: &str, limit: i64) -> Strin
         Ok(c) => c,
         Err(e) => return format!("База данных недоступна: {}", e.message()),
     };
-    let lim = limit.clamp(1, 30) as usize;
+    let lim = hds_app::clamp_limit(limit.max(1) as usize);
     let out = match svc.ask_in(&conn, question, lim) {
         Ok(a) => a,
         Err(e) => return format!("Воркер извлечения/лемматизации: {}", e.message()),
@@ -169,27 +136,24 @@ pub fn ask_my_files(auth: Option<&AuthCtx>, question: &str, limit: i64) -> Strin
 
 /// Инструмент `index_status` (состояние индекса).
 pub fn index_status() -> String {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return format!("Ошибка конфигурации: {}", e.message()),
+    let svc = match index_service() {
+        Ok(s) => s,
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
     };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return format!("База данных недоступна: {e}"),
+    let snap = match svc.snapshot() {
+        Ok(s) => s,
+        Err(e) => return format!("База данных недоступна: {}", e.message()),
     };
-    let st = db::stats(&conn).unwrap_or_default();
-    let hb = HeartbeatFile::new(&project_root());
-    let running = INDEXING.load(Ordering::Relaxed) || heartbeat::index_running(&hb, 30.0);
     let mut lines = vec![format!(
         "Индексация сейчас: {}",
-        if running {
+        if snap.running {
             "идёт"
         } else {
             "не запущена"
         }
     )];
     // прогресс — из heartbeat-файла (кросс-процессный; в Python — in-process reporter)
-    if let Some(v) = hb.read() {
+    if let Some(v) = snap.heartbeat.as_ref() {
         let seen = v.get("seen").and_then(|x| x.as_u64());
         let processed = v.get("processed").and_then(|x| x.as_u64());
         let errors = v.get("errors").and_then(|x| x.as_u64());
@@ -206,6 +170,7 @@ pub fn index_status() -> String {
             lines.push(format!("Сейчас: {p} ({phase})"));
         }
     }
+    let st = &snap.stats;
     lines.push(format!(
         "Файлы по типам: {}",
         st.by_kind
@@ -243,15 +208,11 @@ pub fn index_status() -> String {
 /// в очереди, ошибки и признак первичного построения. Формат — JSON: агент
 /// читает его как данные, а не как текст для человека.
 pub fn index_status_for(project: &str) -> String {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return format!("Ошибка конфигурации: {}", e.message()),
+    let svc = match index_service() {
+        Ok(s) => s,
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
     };
-    let conn = match connect_ro(&cfg) {
-        Ok(c) => c,
-        Err(e) => return format!("База данных недоступна: {e}"),
-    };
-    match hds_index::lag::project_lag(&conn, &cfg, project) {
+    match svc.project_status(project) {
         Ok(lag) => serde_json::to_string_pretty(&serde_json::json!({
             "project": lag.project,
             "total": lag.total,
@@ -263,36 +224,54 @@ pub fn index_status_for(project: &str) -> String {
             "error_paths": lag.error_paths,
         }))
         .unwrap_or_else(|e| format!("Ошибка сериализации: {e}")),
-        Err(e) => format!("Ошибка чтения индекса: {}", e.message()),
+        Err(e) => {
+            let prefix = match &e {
+                hds_app::ProjectStatusError::Db(_) => "База данных недоступна",
+                hds_app::ProjectStatusError::Query(_) => "Ошибка чтения индекса",
+            };
+            format!("{prefix}: {}", e.message())
+        }
     }
 }
 
 /// Инструмент `start_indexing` (фоновая индексация корней из конфига).
+///
+/// Прогон идёт в потоке этого процесса, а не демоном `hds watch` — как раньше.
 pub fn start_indexing(full: bool) -> String {
-    let hb = HeartbeatFile::new(&project_root());
-    if INDEXING.load(Ordering::Relaxed) || heartbeat::index_running(&hb, 30.0) {
-        return "Индексация уже идёт. Проверьте инструментом index_status.".to_string();
-    }
-    INDEXING.store(true, Ordering::Relaxed);
-    std::thread::spawn(move || {
-        let _ = run_indexing(full);
-        INDEXING.store(false, Ordering::Relaxed);
-    });
-    format!(
-        "Фоновая индексация запущена ({}). Прогресс — через index_status. Остановка — \
-         инструментом stop_indexing.",
-        if full {
-            "полная"
-        } else {
-            "инкрементальная"
+    let svc = match index_service() {
+        Ok(s) => s,
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
+    };
+    match svc.start(full) {
+        Ok(StartOutcome::AlreadyRunning) => {
+            "Индексация уже идёт. Проверьте инструментом index_status.".to_string()
         }
-    )
+        Ok(StartOutcome::Started) => format!(
+            "Фоновая индексация запущена ({}). Прогресс — через index_status. Остановка — \
+             инструментом stop_indexing.",
+            if full {
+                "полная"
+            } else {
+                "инкрементальная"
+            }
+        ),
+        Err(e) => format!("Ошибка запуска индексации: {}", e.message()),
+    }
 }
 
 /// Инструмент `stop_indexing` (создать `index.stop`).
+///
+/// Остановка не должна зависеть от конфига: если процессный контекст не
+/// собрался (битый `config.yaml`), файл-сигнал ставим напрямую.
 pub fn stop_indexing() -> String {
-    let stop = project_root().join("index.stop");
-    let _ = std::fs::write(&stop, b"");
+    match index_service() {
+        Ok(svc) => {
+            let _ = svc.stop();
+        }
+        Err(_) => {
+            let _ = std::fs::write(project_root().join("index.stop"), b"");
+        }
+    }
     "Сигнал остановки отправлен. Индексатор завершит текущий файл и остановится; \
      проверьте завершение через index_status."
         .to_string()
@@ -300,54 +279,21 @@ pub fn stop_indexing() -> String {
 
 /// Инструмент `reindex_path` (переиндексация файла/папки).
 pub fn reindex_path(path: &str) -> String {
-    let cfg = match load() {
-        Ok(c) => c,
-        Err(e) => return format!("Ошибка конфигурации: {}", e.message()),
-    };
-    let conn = match connect(&cfg) {
-        Ok(c) => c,
-        Err(e) => return format!("База данных недоступна: {e}"),
-    };
-    let emb = Embedder::from_config(&cfg);
-    let root = project_root();
-    let side = match sidecar(&root) {
+    let svc = match index_service() {
         Ok(s) => s,
-        Err(e) => return format!("Воркер извлечения/лемматизации: {e}"),
+        Err(e) => return format!("Ошибка конфигурации: {e}"),
     };
-    let abs = std::fs::canonicalize(path).unwrap_or_else(|_| Path::new(path).to_path_buf());
-    let args = RunIndexArgs {
-        single_paths: Some(vec![abs.clone()]),
-        full: true,
-        prune: false,
-        quiet: true,
-        ..RunIndexArgs::default()
-    };
-    let res = hds_index::pipeline::run_index(&conn, &cfg, &emb, &side, &side, &args);
-    side.shutdown();
-    match res {
-        Ok(counters) => format!("Переиндексация {}: {}", abs.display(), counters),
-        Err(e) => format!("Ошибка переиндексации {}: {}", abs.display(), e.message()),
+    match svc.reindex_path(path) {
+        Ok(out) => format!("Переиндексация {}: {}", out.path.display(), out.counters),
+        Err(ReindexError::Db(e)) => format!("База данных недоступна: {}", e.message()),
+        Err(ReindexError::Worker(e)) => format!("Воркер извлечения/лемматизации: {}", e.message()),
+        Err(ReindexError::Run {
+            path: failed,
+            error,
+        }) => format!(
+            "Ошибка переиндексации {}: {}",
+            failed.display(),
+            error.message()
+        ),
     }
-}
-
-/// Фоновый прогон `run_index` (для `start_indexing`).
-fn run_indexing(full: bool) -> Result<(), String> {
-    let cfg = load().map_err(|e| e.message())?;
-    let conn = connect(&cfg)?;
-    let emb = Embedder::from_config(&cfg);
-    let root = project_root();
-    let side = sidecar(&root)?;
-    let stop = root.join("index.stop");
-    if stop.exists() {
-        let _ = std::fs::remove_file(&stop); // leftover от прошлой остановки
-    }
-    let args = RunIndexArgs {
-        full,
-        prune: true,
-        quiet: true,
-        ..RunIndexArgs::default()
-    };
-    let r = hds_index::pipeline::run_index(&conn, &cfg, &emb, &side, &side, &args);
-    side.shutdown();
-    r.map(|_| ()).map_err(|e| e.message())
 }
