@@ -142,13 +142,14 @@ pub struct SidecarPool<W: PoolWorker = Sidecar> {
 | Метрика §4 | До | После |
 |---|---|---|
 | Циклические зависимости | 1 (`hds-mcp::server ↔ schema`) | **0** (шаг 1) |
-| God objects (>1500 LOC) | 7 | **0**: `diag` max 1239, `host` 1439, `results` 1492, `mirror` прод 726 (тесты в `mod.rs` — решение владельца), `config` max 840, `hds-ui::lib` 2981 → тонкий слой, `hds-mcp::tools` 353 |
+| God objects (>1500 LOC **продового** кода, тесты не считаются) | 7 | **не закрыто** (метрика «0» неверна): проходят — `diag` max 1239, `host` 1439, `results` 27 прод (1465 тестов), `mirror` 725 прод (1226 тестов), `config` max 840, `hds-mcp::tools` 353; **не закрыт** `hds-ui::lib` 2640; вне плана — `hds-ui::agent` 2384 прод |
+| Правила зависимостей §2.2 | нарушены (интерфейсы импортируют домен) | **не выполнены для индексации/диагностики/watch**: `hds-ui`, `hds-mcp` → `hds-index` напрямую |
 | Дублирование поиска | 3 места (UI, MCP, CLI) | **1 место** — `hds_app::SearchService` (UI и MCP); CLI — долг `B-1` |
 | Типизация конфига | `Value` | `DesktopConfig`/`ServerConfig` + `TypedConfig` (шаг 6), `dig()` сохранён |
 | Маршруты агента в server | 403 (runtime) | **отсутствуют** (compile-time, шаг 9) |
 | Sidecar на запрос | запуск/остановка | **пул** с переиспользованием (шаг 15) |
 
-Остались только добровольные улучшения из
+Помимо двух незакрытых строк таблицы остаются добровольные улучшения из
 [`ARCHITECTURE_REFACTOR_BACKLOG.md`](ARCHITECTURE_REFACTOR_BACKLOG.md)
 (`B-1`…`B-5`) и дефект `D-1` (флак агентского теста) из
 [`ARCHITECTURE_REFACTOR_DEFECTS.md`](ARCHITECTURE_REFACTOR_DEFECTS.md).

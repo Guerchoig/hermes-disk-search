@@ -54,6 +54,7 @@
 Видимость: приватные методы `impl<'a> Mirror<'a>` и приватные функции стали
 `pub(super)`; trait-impl (`Display`, `Error`, `From`, `Drop for FileLock`)
 не тронуты; `FileLock` открыт как `pub(super) struct` (его возвращает
+`acquire_file_lock`, который зовёт `journal`).
 
 ---
 
@@ -134,5 +135,3 @@ BOM в новых файлах нет, `PLACEHOLDER` не осталось, `res
 |---|---|---|
 | 13 | `hds-agent::mirror` (3024 LOC) → `mirror/{mod,forward,reverse,registry}.rs` | `cargo test -p hds-agent mirror` |
 | 14 | `hds-llama::config` (1827 LOC) → `config/{mod,chat,roles,gpu,whisper}.rs` | `cargo test -p hds-llama config` |
-
-`acquire_file_lock`, который зовёт `journal`).

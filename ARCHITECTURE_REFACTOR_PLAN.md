@@ -1,4 +1,4 @@
-﻿# Архитектурный аудит и план рефакторинга hermes-disk-search
+# Архитектурный аудит и план рефакторинга hermes-disk-search
 
 > **Дата:** 2026-12-03  
 > **Аудитор:** Principal Software Architect  
@@ -691,7 +691,7 @@ cargo test -p hds-app
 | Метрика | До | После |
 |---------|----|----|
 | Циклические зависимости | 1 | 0 |
-| God Objects (>1500 LOC) | 7 | 0 |
+| God Objects (>1500 LOC **продового** кода, тесты не считаются) | 7 | 1: `hds-ui::lib` 2640 (не закрыт); `mirror/mod.rs` 725 прод и `results/mod.rs` 27 прод — проходят |
 | Дублирование поиска | 3 места | 1 место |
 | Типизация конфига | `Value` | `DesktopConfig`/`ServerConfig` |
 | Маршруты агента в server | 403 (runtime) | Отсутствуют (compile-time) |

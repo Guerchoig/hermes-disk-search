@@ -55,6 +55,7 @@
   `mod.rs` добавлен `use crate::facade::Backend`.
 
 Локальный модуль `mod facade` затеняет `crate::facade` в `mod.rs` — единственное
+место, где это важно: `facade::default_port` заменён на `crate::facade::default_port`.
 
 ---
 
@@ -143,5 +144,3 @@ BOM в новых файлах нет, `PLACEHOLDER` не осталось, `hos
 |---|---|---|
 | 12 | `hds-agent::results` (3107 LOC) → `results/{mod,decide,backup,journal}.rs` | `cargo test -p hds-agent results` |
 | 13 | `hds-agent::mirror` (3025 LOC) → `mirror/{mod,forward,reverse,registry}.rs` | `cargo test -p hds-agent mirror` |
-
-место, где это важно: `facade::default_port` заменён на `crate::facade::default_port`.

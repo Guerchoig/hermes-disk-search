@@ -86,6 +86,32 @@
 
 ### 3.3 Что сохранено дословно (контракт)
 
+* **Тексты отказов и подсказок** — без изменений:
+  `{"error":"unauthorized","hint":"UI: Bearer admin token (?token=...)"}`,
+  `"UI: нужен валидный токен (вход по логину/паролю или ?token=...)"`,
+  `{"error":"forbidden","hint":"нужны права администратора (этот раздел — только для админа)","user":…}`,
+  сообщение fail-closed `"UI: config unreadable in server profile — fix config.yaml"`
+  и строка в stderr `ui: config.yaml не читается при profile: server — fail-closed (401)`;
+* **Коды и семантика**: десктоп — вход свободный (`Ok(None)`), server без
+  токена — 401, валидный не-админ на админском маршруте — 403, кабинет
+  `/ui/user/` и «безопасные» API — 200;
+* **Аудит** (`unauthorized` / `forbidden`) с реальными `method`/`path` (T0 F3) и
+  только при включённом `audit`;
+* **`?token=` в query** открывает страницу (навигация браузера без заголовка),
+  `Authorization` имеет приоритет (F10/T0 M2);
+* **CSRF-правила**: десктоп — loopback `Origin` **и** (`application/json` или
+  `X-HDS-UI: 1`); server — `Origin` не проверяется (запрос уже под Bearer);
+* **Закрепление пути конфига** за процессом (`HDS_CONFIG` уважается) — инцидент
+  0.20.1 не воспроизводится.
+
+### 3.4 Тесты (рядом с кодом)
+
+`middleware/auth.rs`: `plain_token_prefers_bearer_header_over_query`,
+`plain_token_falls_back_to_query_and_ignores_other_schemes`.
+`middleware/csrf.rs`: `desktop_csrf_requires_loopback_origin_and_json_or_marker`,
+`server_csrf_skips_origin_check`.
+
+Lib-тестов `hds-ui` стало **42 → 46** (новые 4 — эти).
 
 ---
 
@@ -136,30 +162,3 @@
 `#[cfg(feature = "desktop")]` не меняет контракт десктопа; в server-сборке эти
 пути перестанут существовать (404 вместо 403) — это и есть цель шага, и это
 надо явно отразить в отчёте шага 9.
-
-* **Тексты отказов и подсказок** — без изменений:
-  `{"error":"unauthorized","hint":"UI: Bearer admin token (?token=...)"}`,
-  `"UI: нужен валидный токен (вход по логину/паролю или ?token=...)"`,
-  `{"error":"forbidden","hint":"нужны права администратора (этот раздел — только для админа)","user":…}`,
-  сообщение fail-closed `"UI: config unreadable in server profile — fix config.yaml"`
-  и строка в stderr `ui: config.yaml не читается при profile: server — fail-closed (401)`;
-* **Коды и семантика**: десктоп — вход свободный (`Ok(None)`), server без
-  токена — 401, валидный не-админ на админском маршруте — 403, кабинет
-  `/ui/user/` и «безопасные» API — 200;
-* **Аудит** (`unauthorized` / `forbidden`) с реальными `method`/`path` (T0 F3) и
-  только при включённом `audit`;
-* **`?token=` в query** открывает страницу (навигация браузера без заголовка),
-  `Authorization` имеет приоритет (F10/T0 M2);
-* **CSRF-правила**: десктоп — loopback `Origin` **и** (`application/json` или
-  `X-HDS-UI: 1`); server — `Origin` не проверяется (запрос уже под Bearer);
-* **Закрепление пути конфига** за процессом (`HDS_CONFIG` уважается) — инцидент
-  0.20.1 не воспроизводится.
-
-### 3.4 Тесты (рядом с кодом)
-
-`middleware/auth.rs`: `plain_token_prefers_bearer_header_over_query`,
-`plain_token_falls_back_to_query_and_ignores_other_schemes`.
-`middleware/csrf.rs`: `desktop_csrf_requires_loopback_origin_and_json_or_marker`,
-`server_csrf_skips_origin_check`.
-
-Lib-тестов `hds-ui` стало **42 → 46** (новые 4 — эти).

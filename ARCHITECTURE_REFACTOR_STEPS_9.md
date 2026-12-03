@@ -57,6 +57,25 @@ server = []
   `if method == "GET" { if let Some(reply) = routes::agent::get_route(...) { return reply } }`;
 * в ветке `("POST", _)` — перехват **после** CSRF-проверки:
   `if let Some(reply) = routes::agent::post_route(p, body) { return reply }`;
+* SSE-поток `/api/agent/events` в `run_http_listener` (`let sse_path` + `if m == "GET" …`)
+  закрыт тем же `cfg` — в серверной сборке запрос уходит в `route_full` и получает 404.
+
+Оба перехвата стоят **внутри** замыкания `let reply = (|| -> Reply { … })()`,
+поэтому аудит `admin_op`/`user_op` (M3 T2/F2) продолжает писаться с фактическим
+статусом — как и до шага.
+
+### 2.4 `routes/mod.rs` и тесты
+
+* `#[cfg(all(feature = "desktop", not(feature = "server")))] pub mod agent;`
+* пять агентских наборов тестов (`agent_api`, `agent_chat`, `agent_labels`,
+  `agent_results`, `agent_settings`) получили
+  `#![cfg(all(feature = "desktop", not(feature = "server")))]` — в серверной
+  сборке они не компилируются (иначе `--features server` падал бы на
+  `hds_ui::agent_session`);
+* новый `crates/hds-ui/tests/server_routes.rs` (45 LOC) —
+  `#![cfg(all(feature = "server", not(feature = "desktop")))]`, проверяет
+  runtime-следствие шага: в чистой серверной сборке `/api/agent/{projects,state,events,settings}`
+  и `POST /api/agent/decision` отвечают **404**, тело `not found`.
 
 ---
 
@@ -151,23 +170,3 @@ server = []
 |---|---|---|
 | 10 | `hds-index::diag` (4790 LOC) → `diag/{mod,index,gpu,anonymize,agent,transcribe}.rs` | `cargo test -p hds-index diag` |
 | 11 | `hds-llama::host` (4300 LOC) → `host/{mod,lifecycle,roles,facade}.rs` | `cargo test -p hds-llama host` |
-
-* SSE-поток `/api/agent/events` в `run_http_listener` (`let sse_path` + `if m == "GET" …`)
-  закрыт тем же `cfg` — в серверной сборке запрос уходит в `route_full` и получает 404.
-
-Оба перехвата стоят **внутри** замыкания `let reply = (|| -> Reply { … })()`,
-поэтому аудит `admin_op`/`user_op` (M3 T2/F2) продолжает писаться с фактическим
-статусом — как и до шага.
-
-### 2.4 `routes/mod.rs` и тесты
-
-* `#[cfg(all(feature = "desktop", not(feature = "server")))] pub mod agent;`
-* пять агентских наборов тестов (`agent_api`, `agent_chat`, `agent_labels`,
-  `agent_results`, `agent_settings`) получили
-  `#![cfg(all(feature = "desktop", not(feature = "server")))]` — в серверной
-  сборке они не компилируются (иначе `--features server` падал бы на
-  `hds_ui::agent_session`);
-* новый `crates/hds-ui/tests/server_routes.rs` (45 LOC) —
-  `#![cfg(all(feature = "server", not(feature = "desktop")))]`, проверяет
-  runtime-следствие шага: в чистой серверной сборке `/api/agent/{projects,state,events,settings}`
-  и `POST /api/agent/decision` отвечают **404**, тело `not found`.

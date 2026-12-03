@@ -62,6 +62,7 @@ API остался `pub`.
 | `crates/hds-cli/tests/check_core.rs` | `check_db`, `check_roots` |
 
 Тексты пунктов, `id`, статусы, порядок `run_checks` и оба тестовых модуля
+перенесены без изменений.
 
 ---
 
@@ -149,5 +150,3 @@ RM crates/hds-index/src/diag.rs -> crates/hds-index/src/diag/mod.rs
 |---|---|---|
 | 11 | `hds-llama::host` (4300 LOC) → `host/{mod,lifecycle,roles,facade}.rs` | `cargo test -p hds-llama host` |
 | 12 | `hds-agent::results` (3107 LOC) → `results/{mod,decide,backup,journal}.rs` | `cargo test -p hds-agent results` |
-
-перенесены без изменений.

@@ -70,7 +70,8 @@
 
 ## 3. Что сохранено дословно (контракт)
 
-* **Публичный API** `hds_llama::config::…` и реэкспорт в `lib.rs` — те же имена;
+* **Публичный API** `hds_llama::config::…` и реэкспорт в `lib.rs` — те же имена,
+  `lib.rs` не менялся;
   внутренние потребители (`host/{mod,lifecycle,roles,facade}.rs`, `registry.rs`,
   `status.rs`, `dispatch.rs`, `bin/*`) компилируются без правок;
 * **тексты предупреждений и ошибок** — не менялись (их печатают `hdsw check`,
@@ -187,5 +188,3 @@ RM crates/hds-llama/src/config.rs -> crates/hds-llama/src/config/mod.rs   (840)
 
 После шага 15 план §3 закрыт целиком; дальше — только бэклог
 ([`ARCHITECTURE_REFACTOR_BACKLOG.md`](ARCHITECTURE_REFACTOR_BACKLOG.md), `B-1`…`B-5`).
-
-не менялся.
