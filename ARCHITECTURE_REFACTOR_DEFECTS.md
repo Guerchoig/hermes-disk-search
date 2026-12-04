@@ -136,6 +136,11 @@ cargo test -p hds-ui --test agent_chat abort_cancels_pending_ask
 * **`PROJECT_MAP.md` отстал от кода** после шагов 1–4: появился модуль
   `hds-mcp::scope`, крейт `crates/hds-app`, каталог `crates/hds-ui/src/routes`.
   Пересобирать: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen_project_map.ps1 -OutDir $env:TEMP\hds-map`.
+* **Дерево UI не показывает объектные корни** (`hds-ui/src/tree.rs`): `index.roots`
+  берётся как список строк, поэтому записи `- { path: "D:\\Work", project: "Sales" }`
+  в `/api/tree` не попадают, хотя `hds_core::roots::roots_from_cfg` их разбирает
+  (индексация и поиск с ними работают). Найдено при продолжении шага 6
+  (`TypedConfig`); поведение сохранено намеренно — шаг 6 не меняет контракт.
 * **Агентские тесты зависят от машины**: `agent_chat`/`agent_results` требуют
   портативного Node и собранного `dist/worker.mjs`, идут 80–130 с и чувствительны
   к нагрузке (см. D-1 — прогон под нагрузкой заметно чаще попадает в гонку).

@@ -149,9 +149,15 @@ impl AppContext {
     /// Подключение **писателя** (индексация, переиндексация): открывает/создаёт
     /// БД и применяет схему.
     pub fn connect_rw(&self) -> Result<Connection> {
-        let dim = dig(&self.cfg, "embedding.dim")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(DEFAULT_EMB_DIM);
+        // Шаг 6 плана (`ARCHITECTURE_REFACTOR_PLAN.md` §3): первый продовый
+        // потребитель типизированного конфига. При ошибке разбора — прежний `dig`,
+        // чтобы поведение на битом конфиге не менялось.
+        let dim = match config::TypedConfig::from_value(&self.cfg) {
+            Ok(t) => t.embedding().dim,
+            Err(_) => dig(&self.cfg, "embedding.dim")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(DEFAULT_EMB_DIM),
+        };
         db::open_rw(&self.db_path, dim, &self.db_opts())
     }
 

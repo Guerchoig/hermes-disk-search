@@ -11,7 +11,8 @@ use serde::Deserialize;
 use serde_yaml::Value;
 
 use super::schema::{
-    AccessConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, SearchConfig, UiConfig,
+    AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, McpHttpConfig,
+    SearchConfig, UiConfig,
 };
 use super::Profile;
 
@@ -21,7 +22,7 @@ use super::Profile;
 pub struct ServerConfig {
     /// `db_path` (ключ верхнего уровня) — абсолютный или относительно `state_dir`.
     pub db_path: Option<String>,
-    /// `index:` — корни, исключения, CLIP.
+    /// `index:` — корни, исключения, CLIP, предел размера файла.
     pub index: IndexConfig,
     /// `db:` — параметры подключения.
     pub db: DbConfig,
@@ -33,8 +34,14 @@ pub struct ServerConfig {
     pub chat: ChatConfig,
     /// `ui:` — адрес веб-интерфейса (за reverse-proxy).
     pub ui: UiConfig,
+    /// `mcp_http:` — общий MCP-сервер disk-search.
+    pub mcp_http: McpHttpConfig,
     /// `access:` — **только server**: пользователи и токены (M1).
     pub access: AccessConfig,
+    /// `agent:` — анонимная зона. Сама зона — desktop-функциональность, но ключ
+    /// `agent.enabled` читается независимо от профиля (`hds-mcp::agent`), поэтому
+    /// поле разбирается и здесь — иначе типизированный вид разошёлся бы с `dig`.
+    pub agent: Option<AgentConfig>,
     /// `audit:` — разбор в `hds_core::audit` (M3).
     pub audit: Option<Value>,
     /// `queue:` — разбор в `hds_core::queue` (M4).

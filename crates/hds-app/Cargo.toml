@@ -24,3 +24,6 @@ hds-anonymize = { path = "../hds-anonymize" }
 rusqlite.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+# Шаг 6 (продолжение): обход `inbox_dir` в `transcribe_service` (демон транскрибации)
+# — тот же обход, что у дерева индекса в UI.
+walkdir.workspace = true

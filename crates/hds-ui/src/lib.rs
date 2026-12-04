@@ -18,6 +18,11 @@
 pub mod agent;
 #[cfg(all(feature = "desktop", not(feature = "server")))]
 pub mod agent_session;
+// B-5 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-5): карточка «Анонимизация» живёт под
+// фичей `anonymize` (аддитивная, по умолчанию включена). В сборке без неё `hds-ui`
+// не зависит от крейта `hds-anonymize`, а `/api/anonymize/*` отвечает 404 — как
+// отсутствующий раздел, а не как ошибка.
+#[cfg(feature = "anonymize")]
 pub mod anonymize;
 pub mod config_edit;
 pub mod middleware;
@@ -32,7 +37,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Mutex, OnceLock};
 
 use hds_app::{IndexService, StartOutcome, WatchAction, WatchMessage, WatchOutcome, WatchSnapshot};
-use hds_core::config::{self, db_abs_path, dig, load, project_root, Config};
+use hds_core::config::{self, db_abs_path, dig, load, project_root, Config, TypedConfig};
 use hds_core::{db, http};
 use serde_json::{json, Value};
 
@@ -107,10 +112,23 @@ pub fn qp(query: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Типизированный конфиг для «мягких» чтений интерфейса (шаг 6 плана).
+///
+/// `None` — конфиг не разобрался (битый YAML/тип): вызывающий обязан взять
+/// прежний `dig`, чтобы поведение не изменилось (`ARCHITECTURE_REFACTOR_PLAN.md`
+/// §3 «Шаг 6», §6.4 плана шагов 16–17).
+pub(crate) fn typed(cfg: &Config) -> Option<TypedConfig> {
+    TypedConfig::from_value(cfg).ok()
+}
+
 /// Bind-адрес UI из конфига (M2 T3): секция `ui` — `ui.host`/`ui.port`;
 /// CLI-флаги `--host/--port` переопределяют (решает вызывающий).
 /// Дефолт — прежнее поведение: `127.0.0.1:8765`.
 pub fn bind_from_config(cfg: &Config) -> (String, u16) {
+    if let Some(t) = typed(cfg) {
+        let ui = t.ui();
+        return (ui.host.clone(), ui.port);
+    }
     let host = dig(cfg, "ui.host")
         .and_then(|v| v.as_str())
         .unwrap_or("127.0.0.1")
@@ -120,9 +138,14 @@ pub fn bind_from_config(cfg: &Config) -> (String, u16) {
 }
 
 fn connect(cfg: &Config) -> Result<rusqlite::Connection, String> {
-    let dim = dig(cfg, "embedding.dim")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(1024);
+    // Шаг 6 плана: `embedding.dim` — из типизированного конфига, `dig` остаётся
+    // фолбэком при ошибке разбора.
+    let dim = match typed(cfg) {
+        Some(t) => t.embedding().dim,
+        None => dig(cfg, "embedding.dim")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1024),
+    };
     let opts = db::DbOptions {
         busy_timeout_ms: config::db_busy_timeout_ms(cfg),
         journal_mode: config::db_journal_mode(cfg),
@@ -322,10 +345,15 @@ pub fn index_action(action: &str, full: bool) -> Value {
 
 /// Базовый `(host, port)` фасада `llm-host` из `chat.base_url`.
 fn llm_host_addr(cfg: &Config) -> Option<(String, u16)> {
-    let base = dig(cfg, "chat.base_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://127.0.0.1:8010/v1");
-    hds_app::domain::split_base(base)
+    // Шаг 6 плана: `chat.base_url` из типизированного конфига, `dig` — фолбэк.
+    let base = match typed(cfg) {
+        Some(t) => t.chat().base_url.clone(),
+        None => dig(cfg, "chat.base_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("http://127.0.0.1:8010/v1")
+            .to_string(),
+    };
+    hds_app::domain::split_base(&base)
         .ok()
         .map(|(h, p, _)| (h, p))
 }
@@ -339,7 +367,12 @@ fn llm_host_healthy(host: &str, port: u16, timeout: std::time::Duration) -> bool
 
 // Хелперы запуска процессов живут в `hds-app` (шаг 16 плана) — здесь реэкспорт,
 // чтобы `transcribe.rs` и перезапуск резидента продолжали звать `crate::{…}`.
-pub(crate) use hds_app::process::{find_exe, hds_exe, spawn_detached, wait_file};
+pub(crate) use hds_app::process::{find_exe, hds_exe, spawn_detached};
+// Шаг 6 плана (продолжение): хелперы управления ролями служб переехали в `hds-app`
+// (`service_control`) — их делят вкладка «Сервисы» UI и демон транскрибации.
+pub(crate) use hds_app::service_control::{
+    control_reply, service_state_json, wait_stopped, RESTART_STOP_TIMEOUT,
+};
 
 /// Путь к бинарю резидента `llm_host(.exe)`: рядом с текущим `hds`, иначе
 /// `bin/` → `target/release/` → `target/debug/` (dev-дерево).
@@ -966,13 +999,24 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// `{"app":"disk-search"}`), `("foreign", …)` — порт занят чужим сервисом,
 /// `("down", …)` — не отвечает. Тот же контракт, что `hds mcp-http status`.
 fn mcp_probe_cfg(cfg: &Config) -> (String, Value) {
-    let host = dig(cfg, "mcp_http.host")
-        .and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1")
-        .to_string();
-    let port = dig(cfg, "mcp_http.port")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(8787) as u16;
+    // Шаг 6 плана: `mcp_http.*` из типизированного конфига (секция была добавлена
+    // в `hds-core` этим же шагом), `dig` — фолбэк при ошибке разбора.
+    let (host, port) = match typed(cfg) {
+        Some(t) => {
+            let m = t.mcp_http();
+            (m.host.clone(), m.port)
+        }
+        None => {
+            let host = dig(cfg, "mcp_http.host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("127.0.0.1")
+                .to_string();
+            let port = dig(cfg, "mcp_http.port")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8787) as u16;
+            (host, port)
+        }
+    };
     match http::request(
         &host,
         port,
@@ -1144,82 +1188,6 @@ pub fn services_json() -> Value {
     services_json_profile(config::profile(&cfg))
 }
 
-/// Состояние роли по контракту `/api/services` (`null`, если сериализация не удалась).
-fn service_state_json(role: &str) -> Value {
-    serde_json::to_value(hds_core::service::status(role)).unwrap_or(Value::Null)
-}
-
-/// stdout+stderr управляющего действия одной строкой (для `msg`).
-fn control_out(r: &hds_core::service::ControlResult) -> String {
-    let mut t = r.stdout.trim().to_string();
-    let e = r.stderr.trim();
-    if !e.is_empty() {
-        if !t.is_empty() {
-            t.push(' ');
-        }
-        t.push_str(e);
-    }
-    t
-}
-
-/// Подсказка для неуспешного действия: права администратора / служба не установлена.
-fn control_hint(r: &hds_core::service::ControlResult, action: &str) -> Option<String> {
-    if r.permission_denied() {
-        return Some(
-            "нужны права администратора — запустите UI от администратора или из службы LocalSystem"
-                .to_string(),
-        );
-    }
-    let out = format!("{}{}", r.stdout, r.stderr).to_ascii_lowercase();
-    if out.contains("1060") || out.contains("не существует") || out.contains("does not exist")
-    {
-        return Some(if action == "install" {
-            "служба не создалась — проверьте права администратора и путь hds.exe".to_string()
-        } else {
-            "служба не установлена — сначала выполните install".to_string()
-        });
-    }
-    None
-}
-
-/// Тело ответа по результату одного действия `control` (`{ok, msg, state, hint?}`).
-fn control_reply(action: &str, role: &str, r: &hds_core::service::ControlResult) -> Value {
-    let ok = r.ok();
-    let msg = if ok {
-        match action {
-            "install" => format!(
-                "служба {} установлена (автостарт + авторестарт)",
-                hds_core::service::service_name(role)
-            ),
-            "uninstall" => format!("служба {} удалена", hds_core::service::service_name(role)),
-            "start" => format!("служба {} запущена", hds_core::service::service_name(role)),
-            "stop" => format!(
-                "служба {} остановлена",
-                hds_core::service::service_name(role)
-            ),
-            "restart" => format!(
-                "служба {} перезапущена",
-                hds_core::service::service_name(role)
-            ),
-            other => format!("{other}: готово"),
-        }
-    } else {
-        let t = control_out(r);
-        if t.is_empty() {
-            format!("{action}: не удалось")
-        } else {
-            t
-        }
-    };
-    let mut body = json!({ "ok": ok, "msg": msg, "state": service_state_json(role) });
-    if !ok {
-        if let Some(h) = control_hint(r, action) {
-            body["hint"] = json!(h);
-        }
-    }
-    body
-}
-
 /// `POST /api/services {role, action}` — валидация входа и выполнение (контракт §3.2).
 ///
 /// Неизвестная роль/действие → `400 {error, hint}` (до профиля, без SCM). Дальше —
@@ -1289,29 +1257,6 @@ pub fn services_action_profile(profile: config::Profile, role: &str, action: &st
             "msg": format!("действие не поддержано: {other}"),
             "state": Value::Null
         })),
-    }
-}
-
-/// Сколько ждать перехода службы в `stopped` после `stop` (M8 T0, M7-2).
-const RESTART_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// Шаг опроса `status()` при ожидании останова (M8 T0, M7-2).
-const RESTART_POLL_STEP: std::time::Duration = std::time::Duration::from_millis(400);
-
-/// Ждать, пока служба роли не перестанет быть `running` (bounded). `true`, если она
-/// остановилась (`stopped`/`absent`), `false` — таймаут.
-fn wait_stopped(role: &str, timeout: std::time::Duration) -> bool {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if matches!(
-            hds_core::service::status(role).state.as_str(),
-            "stopped" | "absent"
-        ) {
-            return true;
-        }
-        if std::time::Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(RESTART_POLL_STEP);
     }
 }
 
@@ -1517,9 +1462,9 @@ pub fn route_full(
             }
         }
         match (method, p) {
-            ("GET", "") | ("GET", "/index.html") => {
-                (200, "text/html; charset=utf-8", page::PAGE.to_string())
-            }
+            // B-3 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-3): `page()` собирает
+            // документ под профиль сборки — в серверной сборке вкладки «Агент» нет.
+            ("GET", "") | ("GET", "/index.html") => (200, "text/html; charset=utf-8", page::page()),
             // R4.3: страница пользователя (поиск, установка клиента, транскрипты).
             ("GET", "/user") => (200, "text/html; charset=utf-8", page::PAGE_USER.to_string()),
             ("GET", "/api/user/me") => json_ok(user::me_json(ctx.as_ref())),
@@ -1549,15 +1494,18 @@ pub fn route_full(
                 json_ok(transcribe::file_json(&name))
             }
             // P5 (§2.5): обзор входа и ход акта анонимизации.
+            #[cfg(feature = "anonymize")]
             ("GET", "/api/anonymize/ls") => {
                 let path = qp(query, "path").unwrap_or_default();
                 json_ok(anonymize::ls_json(&path))
             }
             // P5: выбор файла/папки на сервере для кнопки «Обзор…».
+            #[cfg(feature = "anonymize")]
             ("GET", "/api/anonymize/browse") => {
                 let path = qp(query, "path").unwrap_or_default();
                 json_ok(anonymize::browse_json(&path))
             }
+            #[cfg(feature = "anonymize")]
             ("GET", "/api/anonymize/status") => json_ok(anonymize::status_json()),
             ("GET", "/api/config") => json_ok(config_edit::get_config()),
             ("GET", "/api/access/users") => json_ok(access_users_json(access_path)),
@@ -1771,7 +1719,9 @@ pub fn route_full(
                     }
                     // P5 (§2.5): акт анонимизации (фоновая пачка, поллинг
                     // `/api/anonymize/status`). Значения PII в ответ не попадают.
+                    #[cfg(feature = "anonymize")]
                     "/api/anonymize/run" => json_ok(anonymize::run_json(body)),
+                    #[cfg(feature = "anonymize")]
                     "/api/config/anonymize-dirs" => {
                         let v = serde_json::from_str::<Value>(body).unwrap_or(Value::Null);
                         let out = v

@@ -9,13 +9,19 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hds_core::access::{authenticate, load_at, new_token, resolve_token, save_at, AuthCtx};
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 
 /// Включён ли доступ (`access.enabled`; дефолт `false` — как в плане §3.3).
+///
+/// Шаг 6 плана: значение из типизированного конфига. Гейт **fail-closed**: при
+/// ошибке разбора работает прежний `dig` (нет ключа → `false`, а не 500).
 pub fn auth_enabled(cfg: &Config) -> bool {
-    dig(cfg, "access.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.access().map(|a| a.enabled).unwrap_or(false),
+        Err(_) => dig(cfg, "access.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 /// Параметры авторизации HTTP-сервера (для тестов — явный `access_path`).

@@ -162,6 +162,24 @@ cargo fmt --check -p hds-cli
 
 ## B-3 — убрать вкладку «Агент» из HTML серверной сборки
 
+> **Статус: сделано.** `crates/hds-ui/src/page.rs` разбит на сегменты (`PAGE_HEAD`,
+> `PAGE_NAV_AGENT`, `PAGE_MAIN`, `PAGE_TAB_AGENT`, `PAGE_SCRIPT`, `PAGE_AGENT_JS`,
+> `PAGE_TR_HEADER`, `PAGE_SHOWTAB`, `PAGE_TAIL`), сборка — `page::page()` под тем же
+> предикатом, что и маршруты шага 9:
+> `AGENT_UI = cfg!(all(feature = "desktop", not(feature = "server")))`; в серверной
+> сборке агентские сегменты пустые. `showTab` имеет два варианта: в серверном списке
+> вкладок нет `agent` и нет вызовов `loadAgentProjects`/`agentStreamClose` (иначе
+> любое переключение вкладки бросало бы `ReferenceError`). `pub const PAGE` заменён
+> на `pub fn page()`: собрать прежнюю константу из сегментов без дублирования ~2 000
+> строк нельзя, а `PAGE_USER`, `bind_from_config` и остальной публичный API не
+> менялись. Desktop-страница **побайтово та же** — HTTP-тело `GET /` совпало со
+> снимком до правки (118 474 Б, SHA-256 `3f3a9571…f11354`), серверная — 47 055 Б без
+> `agtab`/`agmsg`/`loadAgentProjects`. Тесты: `page::tests::server_page_has_no_agent_tab`
+> (только серверная сборка), `page_is_whole_document` (оба профиля),
+> `tests/server_routes.rs` — `GET /` без разметки агента и 404 на `/api/agent/projects`.
+> Замечание на будущее: rustc нормализует CRLF→LF **внутри строковых литералов**,
+> поэтому снимок страницы сравнивается в LF-виде (в исходнике файл остаётся CRLF).
+
 **Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.1):
 маршруты `/api/agent/*` и модули `agent`/`agent_session` теперь компилируются только
 при `feature = "desktop"` без `server`, но страница `page::PAGE`
@@ -211,6 +229,23 @@ cargo test  -p hds-ui --lib --test ui_core --test ui_user
 ---
 
 ## B-4 — проброс фич desktop и server в `hds-cli` и установщики
+
+> **Статус: сделано.** `crates/hds-cli/Cargo.toml`: `hds-ui` подключён с
+> `default-features = false`, добавлены `[features] default = ["desktop"]`,
+> `desktop = ["hds-ui/desktop"]`, `server = ["hds-ui/server"]` (имена фич совпадают с
+> `hds-ui`, профиль выбирается ровно один — фичи неаддитивны).
+> `installers/build_rust_release.ps1` получил `-Profile desktop|server`: серверный
+> профиль собирает `hds-cli` отдельным вызовом
+> (`--no-default-features --features server`), а `hds-mcp`/`hds-llama` — вторым, чтобы
+> desktop-UI не попал в граф зависимостей; профиль пишется в `profile.txt` в корне
+> архива. `install_server.ps1` и `install_server.command` читают `profile.txt` и
+> предупреждают (не прерывая установку), если устанавливается desktop-сборка.
+> Проверено: `cargo build -p hds-cli` и
+> `cargo build -p hds-cli --no-default-features --features server` — обе `exit=0`;
+> smoke на собранных бинарях: `GET /api/agent/projects` → **200** (desktop) и **404**
+> (server), страница — с вкладкой «Агент» и без неё. Оговорка: `--no-default-features`
+> без явной фичи даёт UI без профиля (поведение как у серверной сборки) — профиль
+> всегда указывается намеренно, дефолт `cargo build -p hds-cli` остался desktop.
 
 **Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.2).
 `crates/hds-cli/Cargo.toml` объявляет `hds-ui = { path = "../hds-ui" }` — то есть с
@@ -271,6 +306,37 @@ cargo test  -p hds-cli --test config_init
 
 ## B-5 — необязательные desktop-зависимости `hds-ui`
 
+> **Статус: сделано (остаток).** Крейт `hds-anonymize` у `hds-ui` стал
+> **необязательным**: `optional = true` + фича `anonymize = ["dep:hds-anonymize"]`,
+> включённая в `default`. Под фичей живут модуль `hds_ui::anonymize`, маршруты
+> `/api/anonymize/{ls,browse,status,run}` и `/api/config/anonymize-dirs`, а также
+> сегменты страницы (`PAGE_NAV_ANON`, `PAGE_TAB_ANON`, `PAGE_ANON_JS`, ветка
+> `showTab`); без фичи `/api/anonymize/*` отвечает 404, а карточки и её JS в HTML нет.
+> `showTab` при этом разложен на части (`PAGE_SHOWTAB_*`), поэтому вторая условная
+> вкладка не потребовала дублирования функции.
+>
+> **Почему фича, а не «только desktop».** `PLAN_ANONYMIZER_SIDECAR.md` описывает
+> работу карточки в server-профиле (обзор каталогов, аудит `admin_op`, доступность
+> путей сервисному аккаунту), поэтому привязка к `desktop` отменила бы решение
+> боевого плана. Фича `anonymize` **аддитивна**: `--features server,anonymize` —
+> корректная сборка, и именно её собирает `installers/build_rust_release.ps1`
+> (`-Profile server`), так что поставка ведёт себя как раньше; урезанная серверная
+> сборка делается без фичи.
+>
+> **Проверено:** `cargo tree -p hds-ui --no-default-features --features server -e
+> normal` — `hds-anonymize` нет (с `,anonymize` — есть); страница сборки по
+> умолчанию **побайтово та же** (118 474 Б, SHA-256 `3f3a9571…f11354`, сверка по
+> HTTP); smoke на бинарях: desktop — вкладка+карточка, `/api/agent/projects` 200,
+> `/api/anonymize/status` 200; `server,anonymize` — страница 47 055 симв. (как до
+> B-5), агент 404, карточка 200; `server` — 33 559 симв., оба маршрута 404. Тесты
+> `page_anonymize_tab_follows_feature` (оба профиля), `server_routes` (сверка с
+> `cfg!(feature = "anonymize")`), `ui_core` — P5-тесты под фичей.
+>
+> **Остаток (вне B-5):** `hds-cli` по-прежнему зависит от `hds-anonymize`
+> напрямую — для команды `hds anon`, поэтому в серверном бинаре крейт всё равно
+> компилируется. Чтобы урезать и бинарь, нужно отдельно решать судьбу `hds anon`
+> (флаги и состав команд CLI — контракт, §B-4).
+
 **Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.3):
 модули `agent`/`agent_session` под cfg, а зависимости `hds-agent`/`hds-anonymize` в
 `crates/hds-ui/Cargo.toml` остаются безусловными — транзитивные крейты компилируются
@@ -281,8 +347,18 @@ cargo test  -p hds-cli --test config_init
 > **Обновлено шагом 17** ([`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §5):
 > `agent.rs`/`agent_session.rs` переехали в `hds-app`, поэтому `hds-agent` у `hds-ui`
 > теперь **только dev-dependency** (стенды интеграционных тестов) — пункт 1 ниже
-> закрыт. `hds-anonymize` в проде остаётся: карточка «Анонимизация» (`anonymize.rs`)
-> компилируется всегда, `optional` для него делать по-прежнему нельзя.
+> закрыт. `hds-anonymize` тогда остался в проде: карточка «Анонимизация»
+> компилировалась всегда.
+>
+> **Обновлено B-5** (см. статус выше): `hds-anonymize` сделан `optional` под фичей
+> `anonymize` — карточка и её маршруты изолированы, но остаются доступными в
+> server-профиле (`--features server,anonymize`).
+>
+> **Обновлено (TranscribeService)**: `crates/hds-ui/src/transcribe.rs` (894 LOC)
+> переехал в `hds-app::transcribe_service`, в UI остался фасад — доменного кода в
+> `hds-ui` больше нет ни по индексации, ни по агенту, ни по транскрибации; `dig` по
+> `auto_transcribe.*` в интерфейсе закрыт (см. `ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`
+> §4.2).
 
 | Крейт | Кто использует в `hds-ui` | Условие компиляции |
 |---|---|---|

@@ -1,4 +1,4 @@
-﻿# install_server.ps1 -- server-profile installer for hermes-disk-search (M2 T4, M8 T1).
+# install_server.ps1 -- server-profile installer for hermes-disk-search (M2 T4, M8 T1).
 #
 # Installs role services (watch | mcp-http | ui | llm-host) that start at boot
 # WITHOUT user logon:
@@ -70,6 +70,24 @@ $ErrorActionPreference = "Stop"
 $source = Split-Path -Parent $PSScriptRoot
 if (-not $Root) { $Root = $source }
 $installTarget = $Root                       # where app\, data\ and models\ live
+
+# --- B-4 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-4): the archive carries profile.txt
+# (desktop|server) written by build_rust_release.ps1 -Profile. A server install needs
+# the binary built with `--no-default-features --features server`; in a desktop build
+# the agent tab and the /api/agent/* routes are compiled in, that is, the server would
+# serve a section its profile is not supposed to have. Warn only: archives built by an
+# older tool simply have no profile.txt.
+$profileFile = Join-Path $source "profile.txt"
+if (Test-Path $profileFile) {
+    $pkgProfile = (Get-Content $profileFile -TotalCount 1).Trim()
+    if ($pkgProfile -eq "server") {
+        Write-Host "[ok] archive profile: server"
+    } elseif ($pkgProfile) {
+        Write-Host "[!!] archive profile is '$pkgProfile', not 'server': the agent tab and /api/agent/* are compiled in. Rebuild with build_rust_release.ps1 -Profile server." -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "[..] profile.txt not found in the archive: cannot confirm this is a server build" -ForegroundColor Yellow
+}
 
 # --- 0.20.3: register the roles against a VERSION, not against the unpacked tree.
 # Why: launch points (SCM binPath, logon tasks, the desktop shortcut) keep an

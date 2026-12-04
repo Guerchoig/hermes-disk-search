@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use hds_core::access::{token_matches, AuthCtx};
-use hds_core::config::{dig, replace_file, Config};
+use hds_core::config::{dig, replace_file, Config, TypedConfig};
 use hds_core::roots::is_agent_project;
 
 /// Токен проекта анонимной зоны.
@@ -165,10 +165,17 @@ pub fn project_ctx(project: &str) -> AuthCtx {
 }
 
 /// Режим агента включён (`agent.enabled`) — нужен для 404 на маршруте.
+///
+/// Шаг 6 плана: значение из типизированного конфига; ключ читается независимо от
+/// профиля (`agent` разбирается и в server-виде), поэтому результат совпадает с
+/// прежним `dig`. При ошибке разбора — `dig` (поведение не меняется).
 pub fn agent_mode(cfg: &Config) -> bool {
-    dig(cfg, "agent.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.agent().map(|a| a.enabled).unwrap_or(false),
+        Err(_) => dig(cfg, "agent.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 #[cfg(test)]

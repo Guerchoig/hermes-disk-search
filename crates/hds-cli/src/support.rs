@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hds_core::config::{self, dig, Config};
+use hds_core::config::{self, dig, Config, TypedConfig};
 use hds_core::db;
 use hds_core::error::{CoreError, Result};
 use hds_index::{Embedder, Sidecar};
@@ -26,10 +26,16 @@ pub use hds_index::diag::{
 };
 
 /// `embedding.dim` (по умолчанию 1024).
+///
+/// Шаг 6 плана: значение из типизированного конфига; при ошибке разбора — прежний
+/// `dig` (поведение не меняется).
 pub fn dim_of(cfg: &Config) -> i64 {
-    dig(cfg, "embedding.dim")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(1024)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.embedding().dim,
+        Err(_) => dig(cfg, "embedding.dim")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1024),
+    }
 }
 
 /// Подключение **писателя** к индексной БД (`open_rw` + `db_abs_path`).

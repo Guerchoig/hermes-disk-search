@@ -283,6 +283,39 @@ cargo tree -p hds-ui  --depth 1 | findstr hds-index   # нет прямых по
 > вынесена в `hds_app::process::daemon_alive`. W2 **закрыт** (`hds-index` и
 > `hds-extract` убраны из `hds-ui`), `TranscribeService` остаётся следующим шагом.
 
+> **Выполнено (TranscribeService).** `crates/hds-ui/src/transcribe.rs` (894 LOC)
+> переехал в **`hds-app::transcribe_service`** (`git mv`), в UI остался фасад
+> (`pub use hds_app::transcribe_service::*;`), поэтому `hds_ui::transcribe::{list_json,
+> file_json, speakers_json, apply_json, daemon_status, daemon_json}` работают как
+> раньше. Хелперы управления ролями служб (`service_state_json`, `control_out`,
+> `control_hint`, `control_reply`, `RESTART_STOP_TIMEOUT`, `RESTART_POLL_STEP`,
+> `wait_stopped`) вынесены в **`hds-app::service_control`** — их делят вкладка
+> «Сервисы» UI и демон транскрибации; UI держит `pub(crate) use`.
+>
+> **Остаток `dig` по `auto_transcribe.*` закрыт (4 вызова).** Источник — уже
+> существующий типизированный вид домена: [`AutoTranscribeConfig`] (`out_dir`,
+> `state_dir`) и его `transcribe` ([[`TranscribeConfig`]]: `out_format`,
+> `unassigned_label`) — те же ключи, что разбирает демон
+> (`hds-index::autotranscribe`), новых полей в `hds_transcribe::Settings` не
+> понадобилось. Вид собирается **один раз на операцию** (`Cfg::of`) и передаётся в
+> хелперы: сборка резолвит пути моделей (файловый ввод-вывод), в цикле по файлам
+> `out_dir` её повторять нельзя. Нормализация значений — прежняя (`trim`, формат без
+> ведущей точки, пустое → дефолт, относительные пути от корня проекта).
+>
+> **Проверено:** `cargo test -p hds-app` — 63 (6 тестов переехали вместе с кодом:
+> path-safety, «только заголовки», `.bak`/sidecar, BOM); `-p hds-ui --lib` 20 (было
+> 26) + `ui_core` 37 + `ui_auth` 6 + `ui_user` 5; серверный профиль — 9 + 1;
+> `-p hds-mcp` все наборы; `-p hds-cli --lib --test config_init` 31 + 14;
+> `cargo clippy --workspace --all-targets -- -D warnings` — 0; `cargo fmt --check
+> --all` — чисто; `cargo check --workspace --all-targets` — 0. Живой smoke
+> (`tools/parity/out/smoke_transcribe.ps1`, ASCII-only): `GET /api/transcribe/list`
+> (файл, `format`, `unassigned_label`), `GET /api/transcribe/file` (метки), `POST
+> /api/transcribe/speakers` → `replaced:1`, `### Ivan` в `.md`, `.bak` и
+> `clip.speakers.json` в `state_dir`, `GET /api/transcribe/daemon` (`form`),
+> `POST /api/transcribe/apply` — тот же текст ошибки, `../evil.md` отклонён.
+> `dig` в `hds-ui` по `auto_transcribe.*` больше нет (остался только в
+> `hds-app/config_edit.rs` — путь записи, §6.4).
+
 ### 4.3 Критерии 16b
 
 ```powershell
@@ -415,6 +448,50 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 ---
 
 ## 6. Шаг 6 — продолжить перевод `dig()` на `TypedConfig`
+
+> **Выполнено (продолжение шага 6).** `TypedConfig` стал продовым: точки из §6.2
+> переведены на него (14 файлов), `dig()` оставлен фолбэком там, где этого требует
+> контракт (§6.4).
+>
+> * **`hds-core`**: новая секция `McpHttpConfig { host, port, path, start_timeout }`
+>   (дефолты `127.0.0.1` / `8787` / `/mcp` / `30` — ровно прежние фолбэки), поле
+>   `IndexConfig.max_file_mb` (200 МБ), аксессоры
+>   `TypedConfig::{embedding, search, chat, ui, mcp_http, access, agent}`.
+>   `access` разбирается и в desktop-виде, `agent` — и в server-виде: оба ключа
+>   читаются **независимо от профиля** (`middleware::auth`, `hds-mcp::auth`/`agent`),
+>   и без этого типизированный вид разошёлся бы с `dig` — гейт доступа «сам себя
+>   открыл» бы, а `agent_mode` в server-конфиге вернул бы `false`.
+> * **Переведены**: `hds-app/context.rs` (`embedding.dim` — первый продовый
+>   потребитель), `hds-ui`: `middleware/auth.rs` (fail-closed), `routes/status.rs`
+>   (`chat.base_url`), `lib.rs` (`ui.*`, `embedding.dim`, `chat.base_url`,
+>   `mcp_http.*`), `tree.rs` (`index.*`), `user.rs` (`mcp_http.*`); `hds-mcp`:
+>   `auth.rs`, `agent.rs`; `hds-cli`: `support.rs`, `cmd/agent_sync.rs`,
+>   `cmd/mcp_http.rs`. Шаблон один: значение из `TypedConfig`, при ошибке разбора —
+>   прежний `dig` (на битом конфиге поведение не меняется).
+> * **Осознанно осталось на `dig`** (§6.4): `hds-app/config_edit.rs` (конфиг
+>   редактируется как `Value`), `hds-ui/transcribe.rs` (`auto_transcribe.*` —
+>   разбор `hds-transcribe`), `llm_server.chat.model` в `lib.rs` (домен `hds-llama`),
+>   и парсеры самого `hds-core` (`access.rs`, `audit.rs`, `cline.rs`, `net.rs`,
+>   `queue.rs`, `ratelimit.rs`, `roots.rs`, `tools.rs`) — они читают свой домен, а не
+>   общие секции.
+> * **Найдено попутно (поведение сохранено, шаг 6 контракт не меняет):** `tree.rs`
+>   собирает корни только строковой формы — объектные записи `{path, project}` в
+>   дереве UI не показываются, хотя `roots::roots_from_cfg` их разбирает (см.
+>   [`ARCHITECTURE_REFACTOR_DEFECTS.md`](ARCHITECTURE_REFACTOR_DEFECTS.md),
+>   «Замечено попутно»).
+>
+> **Проверки:** `cargo test -p hds-core` — 95 (включая новый
+> `typed_mcp_http_and_gates_match_dig`: паритет с `dig` для `mcp_http.*`,
+> `max_file_mb`, `access`/`agent` вне «своего» профиля); `-p hds-app` 57;
+> `-p hds-mcp` все наборы; `-p hds-ui --lib --test ui_core --test ui_user --test
+> ui_auth` — 26 / 37 / 5 / 6; серверный профиль (`--no-default-features --features
+> server`) — 15 + `server_routes` 1; `-p hds-cli --lib --test config_init` — 31 + 14;
+> `cargo clippy --workspace --all-targets -- -D warnings` — 0; `cargo fmt --check
+> --all` — чисто; `cargo check --workspace --all-targets` — 0.
+> Runtime-smoke (`hds ui` на временном конфиге): `/api/status`, `/api/tree`,
+> `/api/mcp-http`, `/api/user/client`, `/api/config` → 200; `hds mcp-http status` с
+> `path: api/mcp` печатает `url: http://127.0.0.1:9101/api/mcp` — нормализация пути
+> прежняя.
 
 ### 6.1 Текущее состояние
 

@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use hds_core::access::AuthCtx;
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 use serde_json::json;
 
 use crate::{qp, Reply, ReqHeaders};
@@ -80,10 +80,18 @@ fn gate_config_path() -> std::path::PathBuf {
 /// Включён ли гейт доступа (`access.enabled`).
 ///
 /// Нужен и гейтам, и `ui_login` (вход при выключенном доступе — 400).
+///
+/// Шаг 6 плана: значение берётся из типизированного конфига, но гейт обязан
+/// остаться **fail-closed** — при ошибке разбора (битый `config.yaml`) работает
+/// прежний `dig`: нет ключа → `false`. Секция `access` разбирается и в
+/// desktop-виде, поэтому поведение не зависит от `profile:`.
 pub fn access_enabled(cfg: &Config) -> bool {
-    dig(cfg, "access.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.access().map(|a| a.enabled).unwrap_or(false),
+        Err(_) => dig(cfg, "access.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 /// Токен запроса: заголовок `Authorization: Bearer`, иначе `?token=`.

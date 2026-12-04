@@ -3,8 +3,37 @@
 //! чата, MCP-сервер, транскрибация, настройки). Python-`assets/ui.html` остаётся для
 //! Python-версии.
 
-/// HTML-страница (`text/html; charset=utf-8`).
-pub const PAGE: &str = r#"<!doctype html>
+//! B-3 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-3): страница собирается из сегментов,
+//! и вкладка «Агент» — кнопка в навигации, разметка и скрипт — входит в неё только в
+//! desktop-профиле. Предикат тот же, что у маршрутов `/api/agent/*` (шаг 9 плана):
+//! `cfg(all(feature = "desktop", not(feature = "server")))`. В серверной сборке
+//! [`page`] отдаёт тот же документ без вкладки: раньше раздел отрисовывался, а его
+//! запросы получали 404 — мёртвая вкладка и недостижимый JS в поставке.
+//!
+//! Desktop-страница при этом не меняется **побайтово**: порядок сегментов в
+//! [`page`] воспроизводит прежний документ как есть (снимок `GET /` до и после —
+//! `tools/parity/out/`).
+//!
+//! B-5 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-5): карточка «Анонимизация» вынесена в
+//! отдельные сегменты под фичу `anonymize` (аддитивную, по умолчанию включённую) —
+//! без неё `hds-ui` не зависит от крейта `hds-anonymize`.
+
+/// Включена ли вкладка «Агент». Предикат совпадает с `routes::agent` (шаг 9,
+/// `ARCHITECTURE_REFACTOR_PLAN.md` §3): фичи `desktop`/`server` **неаддитивны**,
+/// `server` сильнее `desktop` (см. `ARCHITECTURE_REFACTOR_BACKLOG.md` §B-4).
+const AGENT_UI: bool = cfg!(all(feature = "desktop", not(feature = "server")));
+
+/// Включена ли вкладка «Анонимизация» (фича `anonymize`, по умолчанию включена).
+///
+/// Фича **аддитивна** и не связана с профилем: `PLAN_ANONYMIZER_SIDECAR.md`
+/// описывает работу карточки и в server-профиле (обзор каталогов, аудит `admin_op`),
+/// поэтому «только desktop» здесь было бы отменой решения боевого плана. Вместе с
+/// вкладкой от фичи зависят модуль `hds_ui::anonymize`, маршруты `/api/anonymize/*`
+/// и зависимость `hds-anonymize` (B-5, `ARCHITECTURE_REFACTOR_BACKLOG.md` §B-5).
+const ANON_UI: bool = cfg!(feature = "anonymize");
+
+/// Начало страницы: head, стили, `<main>` и навигация до кнопки «Агент».
+const PAGE_HEAD: &str = r#"<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hermes Disk Search</title>
@@ -50,9 +79,27 @@ pub const PAGE: &str = r#"<!doctype html>
  <nav class="tabs">
   <button data-tab="search" class="active" onclick="showTab('search')">Главная</button>
   <button data-tab="transcribe" onclick="showTab('transcribe')">Транскрибация</button>
-  <button data-tab="anonymize" onclick="showTab('anonymize')">Анонимизация</button>
-  <button data-tab="agent" onclick="showTab('agent')">Агент</button>
- </nav>
+"#;
+
+/// Кнопка вкладки «Анонимизация» в навигации (фича `anonymize`).
+const PAGE_NAV_ANON: &str = if ANON_UI {
+    r#"  <button data-tab="anonymize" onclick="showTab('anonymize')">Анонимизация</button>
+"#
+} else {
+    ""
+};
+
+/// Кнопка вкладки «Агент» в навигации (только desktop-профиль).
+const PAGE_NAV_AGENT: &str = if AGENT_UI {
+    r#"  <button data-tab="agent" onclick="showTab('agent')">Агент</button>
+"#
+} else {
+    ""
+};
+
+/// Навигация после кнопки «Агент» и все разделы до одноимённой вкладки
+/// (главная, транскрибация, анонимизация) — общая часть обоих профилей.
+const PAGE_MAIN: &str = r#" </nav>
  <div id="tab-search">
  <section><h2>Состояние</h2><div id="status" class="muted">…</div></section>
 
@@ -221,7 +268,11 @@ pub const PAGE: &str = r#"<!doctype html>
   </div>
  </div>
 
- <div id="tab-anonymize" hidden>
+"#;
+
+/// Вкладка «Анонимизация»: разметка карточки (фича `anonymize`).
+const PAGE_TAB_ANON: &str = if ANON_UI {
+    r#" <div id="tab-anonymize" hidden>
   <section><h2>Анонимизация документов</h2>
    <div class="muted">Вход — файл или папка (папка обрабатывается по верхнему уровню).
     Выходной каталог — <code>anonymize.output_dir</code> из конфига: его можно изменить
@@ -293,7 +344,14 @@ pub const PAGE: &str = r#"<!doctype html>
   </div>
  </div>
 
- <div id="tab-agent" hidden>
+"#
+} else {
+    ""
+};
+
+/// Вкладка «Агент»: разметка (только desktop-профиль).
+const PAGE_TAB_AGENT: &str = if AGENT_UI {
+    r#" <div id="tab-agent" hidden>
   <section><h2>Проекты</h2>
    <div class="row"><button onclick="loadAgentProjects()">Обновить</button>
     <span id="agmsg" class="muted"></span></div>
@@ -425,7 +483,14 @@ pub const PAGE: &str = r#"<!doctype html>
     вне <code>agent.root</code>; после создания запустите зеркало:
     <code>hds agent sync --project …</code>.</div></section>
  </div>
-</main>
+"#
+} else {
+    ""
+};
+
+/// `</main>`, общий `<script>` и общие функции страницы — до скрипта вкладки
+/// «Агент».
+const PAGE_SCRIPT: &str = r#"</main>
 <script>
 // M1 T5: админ-токен UI (?token=... сохраняется; сервер-режим требует его).
 const HDS_T=(function(){ try{
@@ -640,7 +705,12 @@ async function clineSync(){
       +(r.restart_required?'<div class="warnbox">&#9888;&#65039; '+esc(r.restart_note||'Перезапустите Cline.')+'</div>':'');
   }catch(e){ m.textContent='ошибка: '+e; }
 }
-// --- Агент (A5.1): проекты, состояние зеркала, файлы реестра ---
+"#;
+
+/// Скрипт вкладки «Агент»: проекты, реплика, лента SSE, метки, результаты,
+/// копии, удаление проекта, настройки (только desktop-профиль).
+const PAGE_AGENT_JS: &str = if AGENT_UI {
+    r#"// --- Агент (A5.1): проекты, состояние зеркала, файлы реестра ---
 let AG_ID='';
 async function loadAgentProjects(){
   const m=document.getElementById('agmsg'); m.textContent='…';
@@ -1691,24 +1761,68 @@ async function agentSetEdit(i){
   }
   agentSetSave(body);
 }
-// --- Транскрибация (PLAN_AUTO_TRANSCRIBE §8) ---
-function showTab(name){
-  const tabs=['search','transcribe','anonymize','agent'];
+"#
+} else {
+    ""
+};
+
+/// Заголовок раздела транскрибации — общая часть обоих профилей.
+const PAGE_TR_HEADER: &str = r#"// --- Транскрибация (PLAN_AUTO_TRANSCRIBE §8) ---
+"#;
+
+/// `showTab` собирается по частям: список вкладок и ветки переключения добавляются
+/// по фиче, поэтому дублировать функцию целиком не нужно.
+///
+/// Зачем условные ветки: в серверной сборке нет вкладки «Агент», а при выключенной
+/// фиче `anonymize` — и вкладки «Анонимизация». Обращение к отсутствующему
+/// `#tab-anonymize`/`#tab-agent` или к функциям их скриптов бросало бы
+/// ReferenceError при любом переключении. `initTab` не меняется: неизвестное имя
+/// вкладки `showTab` сводит к `search`.
+const PAGE_SHOWTAB_HEAD: &str = r#"function showTab(name){
+  const tabs=['search','transcribe'"#;
+
+/// Вкладка «Анонимизация» в списке `showTab` (фича `anonymize`).
+const PAGE_SHOWTAB_TAB_ANON: &str = if ANON_UI { ",'anonymize'" } else { "" };
+
+/// Вкладка «Агент» в списке `showTab` (только desktop-профиль).
+const PAGE_SHOWTAB_TAB_AGENT: &str = if AGENT_UI { ",'agent'" } else { "" };
+
+/// Общая часть `showTab`: собственно переключение и загрузка данных транскрибации.
+const PAGE_SHOWTAB_BODY: &str = r#"];
   const cur=tabs.indexOf(name)>=0? name : 'search';
   tabs.forEach(function(t){
     document.getElementById('tab-'+t).style.display=(t===cur?'block':'none'); });
   Array.prototype.forEach.call(document.querySelectorAll('nav.tabs button'), function(b){
     b.classList.toggle('active', b.getAttribute('data-tab')===cur); });
   try{ localStorage.setItem('hds.tab', cur); }catch(e){}
-  if(cur==='transcribe'){ loadTrList(); loadTrDirs(); loadDaemon(); }
+  if(cur==='transcribe'){ loadTrList(); loadTrDirs(); loadDaemon(); }"#;
+
+/// Ветка «Анонимизация» в `showTab` (фича `anonymize`).
+const PAGE_SHOWTAB_ANON: &str = if ANON_UI {
+    r#"
   if(cur==='anonymize'){
     if(document.getElementById('anopath').value.trim()) loadAnonLs(); else loadAnonInfo();
     loadAnonStatus();
-  }
+  }"#
+} else {
+    ""
+};
+
+/// Ветка «Агент» в `showTab` (только desktop-профиль).
+const PAGE_SHOWTAB_AGENT: &str = if AGENT_UI {
+    r#"
   if(cur==='agent'){ loadAgentProjects(); if(AG_ID) agentStreamOpen(); }
-  else { agentStreamClose(); }
-}
-function fmtSize(n){ n=n||0; return n>1048576? (n/1048576).toFixed(1)+' МБ' : (n>1024? Math.round(n/1024)+' КБ' : n+' Б'); }
+  else { agentStreamClose(); }"#
+} else {
+    ""
+};
+
+/// Закрывающая скобка `showTab` (после веток).
+const PAGE_SHOWTAB_TAIL: &str = "\n}\n";
+
+/// Хвост страницы после `showTab`: форматирование, список транскриптов, демоны и
+/// модальные окна — до скрипта вкладки «Анонимизация».
+const PAGE_JS_HEAD: &str = r#"function fmtSize(n){ n=n||0; return n>1048576? (n/1048576).toFixed(1)+' МБ' : (n>1024? Math.round(n/1024)+' КБ' : n+' Б'); }
 function fmtTime(t){ return t? new Date(t*1000).toLocaleString() : '—'; }
 let trFile=null, trData=null;
 async function loadTrList(){
@@ -1842,7 +1956,11 @@ async function watchAct(action){
     await loadWatchDaemon();
   }catch(e){ m.textContent='ошибка: '+e; }
 }
-// --- Анонимизация (PLAN_ANONYMIZER_SIDECAR §2.5) ---
+"#;
+
+/// Скрипт вкладки «Анонимизация» (фича `anonymize`).
+const PAGE_ANON_JS: &str = if ANON_UI {
+    r#"// --- Анонимизация (PLAN_ANONYMIZER_SIDECAR §2.5) ---
 let anTimer=null;
 function anButtons(on){
   ['anbtn1','anbtn2','anbtn3','anbtn4'].forEach(function(id){
@@ -2011,7 +2129,13 @@ function anonShow(j){
   h+='</tbody></table>';
   r.innerHTML=h;
 }
-function initTab(){
+"#
+} else {
+    ""
+};
+
+/// Хвост страницы: инициализация вкладок и первый опрос.
+const PAGE_JS_INIT: &str = r#"function initTab(){
   let t='search';
   try{ t=localStorage.getItem('hds.tab')||'search'; }catch(e){}
   const known=['search','transcribe','anonymize','agent'];
@@ -2024,6 +2148,38 @@ loadChatModels(); loadMcp(); loadServices();
 </script></body></html>
 "#;
 
+/// HTML-страница администратора (`text/html; charset=utf-8`) для текущей сборки.
+///
+/// Сегменты конкатенируются в порядке исходного документа: сборка с `desktop` и
+/// фичей `anonymize` (значения по умолчанию) отдаёт ровно тот же HTML, который
+/// раньше лежал в одной константе `PAGE`; серверная сборка — документ без кнопки,
+/// разметки и скрипта вкладки «Агент» (B-3), а сборка без фичи `anonymize` — ещё и
+/// без карточки «Анонимизация» (B-5).
+pub fn page() -> String {
+    [
+        PAGE_HEAD,
+        PAGE_NAV_ANON,
+        PAGE_NAV_AGENT,
+        PAGE_MAIN,
+        PAGE_TAB_ANON,
+        PAGE_TAB_AGENT,
+        PAGE_SCRIPT,
+        PAGE_AGENT_JS,
+        PAGE_TR_HEADER,
+        PAGE_SHOWTAB_HEAD,
+        PAGE_SHOWTAB_TAB_ANON,
+        PAGE_SHOWTAB_TAB_AGENT,
+        PAGE_SHOWTAB_BODY,
+        PAGE_SHOWTAB_ANON,
+        PAGE_SHOWTAB_AGENT,
+        PAGE_SHOWTAB_TAIL,
+        PAGE_JS_HEAD,
+        PAGE_ANON_JS,
+        PAGE_JS_INIT,
+    ]
+    .concat()
+}
+
 /// HTML страницы **пользователя** (R4.3, `PLAN_TRANSCRIBE_SERVICE.md`): три
 /// блока — «Поиск» (выдача фильтруется проектами токена), «Установка клиента»
 /// (логистика M9: скрипт-бутстрап + пакет) и «Транскрипты и спикеры» (задача UI
@@ -2031,7 +2187,7 @@ loadChatModels(); loadMcp(); loadServices();
 /// `middleware::auth::auth_gate` с `GateScope::User` — любой валидный токен
 /// (`?token=…` или вход по логину/паролю).
 ///
-/// Страница самодостаточна (одна HTML, без внешних ресурсов) — как [`PAGE`].
+/// Страница самодостаточна (одна HTML, без внешних ресурсов) — как [`page`].
 pub const PAGE_USER: &str = r#"<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2253,24 +2409,97 @@ loadMe(); loadClient(); loadTr();
 mod tests {
     use super::*;
 
-    /// A6.5: кнопка удаления не должна потеряться в панели проектов.
+    /// A6.5: кнопка удаления не должна потеряться в панели проектов
+    /// (панель есть только в desktop-профиле).
+    #[cfg(all(feature = "desktop", not(feature = "server")))]
     #[test]
     fn page_has_project_remove_button() {
+        let p = page();
         assert!(
-            PAGE.contains("agentRemoveProject"),
+            p.contains("agentRemoveProject"),
             "в панели проектов нет кнопки «Удалить…»"
         );
         assert!(
-            PAGE.contains("/api/agent/project/rm"),
+            p.contains("/api/agent/project/rm"),
             "кнопка не вызывает маршрут удаления"
         );
         assert!(
-            PAGE.contains("stopPropagation"),
+            p.contains("stopPropagation"),
             "кнопка должна гасить клик по строке (selectAgentProject)"
         );
         assert!(
-            PAGE.contains("не очищена"),
+            p.contains("не очищена"),
             "панель состояния должна показывать предупреждение AG-32"
         );
+    }
+
+    /// B-3: в серверной сборке вкладки «Агент» нет — ни кнопки, ни разметки, ни
+    /// скрипта (её маршруты в этом профиле отвечают 404).
+    #[cfg(not(all(feature = "desktop", not(feature = "server"))))]
+    #[test]
+    fn server_page_has_no_agent_tab() {
+        let p = page();
+        for marker in [
+            "data-tab=\"agent\"",
+            "id=\"tab-agent\"",
+            "agmsg",
+            "agrows",
+            "loadAgentProjects",
+            "agentStreamClose",
+            "/api/agent/",
+        ] {
+            assert!(!p.contains(marker), "в серверной странице остался {marker}");
+        }
+        for marker in [
+            "data-tab=\"search\"",
+            "id=\"tab-transcribe\"",
+            "loadTrList",
+            "<script>",
+            "</html>",
+        ] {
+            assert!(p.contains(marker), "в серверной странице пропал {marker}");
+        }
+    }
+
+    /// B-5: карточка «Анонимизация» входит в страницу ровно тогда, когда включена
+    /// фича `anonymize` (она аддитивна и от профиля не зависит — карточка описана и
+    /// для server-профиля, `PLAN_ANONYMIZER_SIDECAR.md`).
+    #[test]
+    fn page_anonymize_tab_follows_feature() {
+        let p = page();
+        let on = cfg!(feature = "anonymize");
+        for marker in [
+            "data-tab=\"anonymize\"",
+            "id=\"tab-anonymize\"",
+            "loadAnonInfo",
+            "/api/anonymize/",
+        ] {
+            assert_eq!(
+                p.contains(marker),
+                on,
+                "маркер {marker}: ожидалось {}",
+                if on {
+                    "присутствие"
+                } else {
+                    "отсутствие"
+                }
+            );
+        }
+        assert!(
+            p.contains("id=\"tab-transcribe\""),
+            "пропал раздел транскрибации"
+        );
+    }
+
+    /// Оба профиля: `page()` отдаёт цельный документ (сегменты не рвут разметку).
+    #[test]
+    fn page_is_whole_document() {
+        let p = page();
+        assert!(p.starts_with("<!doctype html>"));
+        assert!(p.ends_with("</script></body></html>\n"));
+        assert_eq!(p.matches("<script>").count(), 1);
+        assert_eq!(p.matches("</script>").count(), 1);
+        assert_eq!(p.matches("<main>").count(), 1);
+        assert_eq!(p.matches("</main>").count(), 1);
     }
 }

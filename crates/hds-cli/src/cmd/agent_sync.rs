@@ -71,7 +71,7 @@ use std::time::{Duration, Instant, SystemTime};
 use hds_agent::mirror::{LazyAnonymizer, LazyExtractor, Mirror, SyncReport};
 use hds_agent::registry_db::ArtifactRegistry;
 use hds_agent::{projects, settings};
-use hds_core::config::{self, dig, Config};
+use hds_core::config::{self, dig, Config, TypedConfig};
 use hds_core::timefmt::{fmt_local_datetime, now_epoch};
 use hds_index::watch::WatchLock;
 
@@ -177,10 +177,15 @@ fn fingerprint(path: &Path) -> Option<(SystemTime, u64)> {
 }
 
 /// `index.max_file_mb` (В-3) — предел размера файла для зеркала.
+///
+/// Шаг 6 плана: поле есть в `IndexConfig`; при ошибке разбора — прежний `dig`.
 fn index_max_file_mb(cfg: &Config) -> u64 {
-    dig(cfg, "index.max_file_mb")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(200)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.index().max_file_mb,
+        Err(_) => dig(cfg, "index.max_file_mb")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(200),
+    }
 }
 
 /// Точка входа `hds agent sync ...`.

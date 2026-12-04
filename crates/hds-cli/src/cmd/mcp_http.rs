@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hds_core::config::{dig, load, Config};
+use hds_core::config::{dig, load, Config, TypedConfig};
 use hds_core::http;
 use serde_json::{json, Value};
 
@@ -16,28 +16,44 @@ const STATE_FOREIGN: &str = "foreign";
 const STATE_DOWN: &str = "down";
 
 /// `(host, port, path, start_timeout)` из секции `mcp_http`.
+///
+/// Шаг 6 плана: значения из типизированного конфига (`McpHttpConfig`), при ошибке
+/// разбора — прежний `dig`. Нормализация пути (`/mcp` по умолчанию, ведущий `/`)
+/// та же, что была.
 fn settings(cfg: &Config) -> (String, u16, String, u64) {
-    let host = dig(cfg, "mcp_http.host")
-        .and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1")
-        .to_string();
-    let port = dig(cfg, "mcp_http.port")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(8787) as u16;
-    let mut path = dig(cfg, "mcp_http.path")
-        .and_then(|v| v.as_str())
-        .unwrap_or("/mcp")
-        .trim()
-        .to_string();
+    let typed = TypedConfig::from_value(cfg).ok();
+    let (host, port) = match &typed {
+        Some(t) => (t.mcp_http().host.clone(), t.mcp_http().port),
+        None => (
+            dig(cfg, "mcp_http.host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("127.0.0.1")
+                .to_string(),
+            dig(cfg, "mcp_http.port")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8787) as u16,
+        ),
+    };
+    let raw_path = match &typed {
+        Some(t) => t.mcp_http().path.clone(),
+        None => dig(cfg, "mcp_http.path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("/mcp")
+            .to_string(),
+    };
+    let mut path = raw_path.trim().to_string();
     if path.is_empty() {
         path = "/mcp".to_string();
     }
     if !path.starts_with('/') {
         path = format!("/{path}");
     }
-    let timeout = dig(cfg, "mcp_http.start_timeout")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(30);
+    let timeout = match &typed {
+        Some(t) => t.mcp_http().start_timeout,
+        None => dig(cfg, "mcp_http.start_timeout")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(30),
+    };
     (host, port, path, timeout)
 }
 

@@ -5,7 +5,7 @@
 //! сервиса поиска), а ответ `llm-host` — HTTP-опрос фасада `/internal/status`.
 
 use hds_app::AppContext;
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 use hds_core::{db, http};
 use serde_json::{json, Value};
 
@@ -43,11 +43,18 @@ pub fn status_json(ctx: &AppContext, running: bool) -> Value {
 /// Состояние резидентного `llm-host` (владельца портов 8010–8012).
 ///
 /// Раньше жило в `lib.rs`; используется и карточкой статуса, и `/api/diagnostics`.
+///
+/// Шаг 6 плана: `chat.base_url` берётся из типизированного конфига; при ошибке
+/// разбора — прежний `dig` (поведение на битом конфиге не меняется).
 pub fn llm_host_status(cfg: &Config) -> Value {
-    let base = dig(cfg, "chat.base_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://127.0.0.1:8010/v1");
-    let (host, port, _) = match hds_app::domain::split_base(base) {
+    let base = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.chat().base_url.clone(),
+        Err(_) => dig(cfg, "chat.base_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("http://127.0.0.1:8010/v1")
+            .to_string(),
+    };
+    let (host, port, _) = match hds_app::domain::split_base(&base) {
         Ok(x) => x,
         Err(_) => return json!({ "up": false }),
     };

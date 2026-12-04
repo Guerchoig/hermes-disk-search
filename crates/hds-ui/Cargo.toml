@@ -16,7 +16,11 @@ hds-app = { path = "../hds-app" }
 # `hds-index` и `hds-extract` у интерфейса больше нет (§2.2).
 # P5 (PLAN_ANONYMIZER_SIDECAR §2.5): карточка «Анонимизация» — типизированный
 # клиент Python-воркера, обход папки и GPU-lease.
-hds-anonymize = { path = "../hds-anonymize" }
+# B-5 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-5): крейт необязателен — компилируется
+# только с фичей `anonymize` (см. `[features]` ниже). Карточка описана и для
+# server-профиля (`PLAN_ANONYMIZER_SIDECAR.md`), поэтому фича аддитивна и от профиля
+# не зависит; выключение снимает и её, и маршруты `/api/anonymize/*`.
+hds-anonymize = { path = "../hds-anonymize", optional = true }
 hds-llama = { path = "../hds-llama" }
 walkdir.workspace = true
 serde_yaml.workspace = true
@@ -39,9 +43,15 @@ hds-agent = { path = "../hds-agent" }
 # `server` сильнее `desktop`: `cargo build -p hds-ui --features server` оставляет
 # default-фичу `desktop` включённой, но агент уже не собирается. Чистая
 # серверная сборка — `cargo build -p hds-ui --no-default-features --features server`.
-default = ["desktop"]
+default = ["desktop", "anonymize"]
 desktop = []
 server = []
+# B-5: карточка «Анонимизация» (модуль `anonymize`, маршруты `/api/anonymize/*`,
+# зависимость `hds-anonymize`). **Аддитивная** фича: профиль она не меняет, поэтому
+# `--features server,anonymize` остаётся корректной сборкой (server-профиль карточку
+# поддерживает — `PLAN_ANONYMIZER_SIDECAR.md`). `dep:` нужен, чтобы не появилась
+# неявная одноимённая фича `hds-anonymize`, которую `--features server` не выключит.
+anonymize = ["dep:hds-anonymize"]
 
 [[bin]]
 name = "hds_ui"

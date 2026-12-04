@@ -19,6 +19,13 @@ param(
     [switch]$WithSidecar,
     [string]$SidecarDir = "",
     [switch]$SkipBuild,
+    # B-4 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-4): UI profile of the package.
+    # "desktop" (default) keeps the previous behaviour; "server" builds hds-cli with
+    # --no-default-features --features server, so the agent tab and the /api/agent/*
+    # routes are compiled out. The value is recorded in profile.txt at the archive
+    # root; install_server.ps1 warns when it installs a desktop build.
+    [ValidateSet("desktop", "server")]
+    [string]$Profile = "desktop",
     # P5.5: one transcription profile venv in the package (CUDA or DML; cpu is
     # the server fallback). none = code only, the installer builds it later.
     [ValidateSet("none", "cuda", "cpu", "dml")]
@@ -39,11 +46,27 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if (-not $SkipBuild) {
-    Write-Host "[w4] building release binaries..."
-    cargo build --release -p hds-cli -p hds-mcp -p hds-llama
-    if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+    if ($Profile -eq "server") {
+        # B-4: server profile. `--no-default-features` applies to the whole
+        # invocation, so the other binaries are built by a separate call (the
+        # desktop hds-ui then stays out of this build graph). Features are not
+        # additive: never add `--features desktop` here.
+        #
+        # B-5: `anonymize` stays ON for the server package - the card is part of the
+        # server profile too (PLAN_ANONYMIZER_SIDECAR.md). Drop it from this line for
+        # a lean server build (`hds-ui` then no longer compiles `hds-anonymize`).
+        Write-Host "[w4] building release binaries (profile: server)..."
+        cargo build --release -p hds-cli --no-default-features --features server,anonymize
+        if ($LASTEXITCODE -ne 0) { throw "cargo build failed (hds-cli, server profile)" }
+        cargo build --release -p hds-mcp -p hds-llama
+        if ($LASTEXITCODE -ne 0) { throw "cargo build failed (hds-mcp, llm_host)" }
+    } else {
+        Write-Host "[w4] building release binaries (profile: desktop)..."
+        cargo build --release -p hds-cli -p hds-mcp -p hds-llama
+        if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+    }
 } else {
-    Write-Host "[w4] -SkipBuild: reusing existing target\release binaries"
+    Write-Host "[w4] -SkipBuild: reusing existing target\release binaries (profile: $Profile)"
 }
 
 $stage = Join-Path $root "dist\hds-$Version-windows-x64"
@@ -197,6 +220,11 @@ if (-not (Test-Path (Join-Path $stage "installers\client_readme.md"))) {
 # version.txt: версию отсюда отдают /health и мастера тонкого клиента
 # (hds_core::client::product_version). Единственный источник — аргумент -Version.
 Set-Content -Encoding ascii (Join-Path $stage "version.txt") -Value $Version
+
+# B-4: which UI profile this archive carries. install_server.ps1/.command read it
+# and warn when a desktop build is being installed as a server (the agent tab and
+# /api/agent/* would be present in a profile where the server expects 404).
+Set-Content -Encoding ascii (Join-Path $stage "profile.txt") -Value $Profile
 
 # Тонкий клиентский пакет собираем тем же скриптом (hds.exe уже собран) и
 # ВКЛАДЫВАЕМ в поставку: сервер отдаёт его по `<mcp-path>/client-package.zip`

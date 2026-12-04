@@ -32,7 +32,7 @@ pub mod server;
 pub use desktop::DesktopConfig;
 pub use schema::{
     unknown_top_level, AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig,
-    IndexConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
+    IndexConfig, McpHttpConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
 };
 pub use server::ServerConfig;
 
@@ -366,6 +366,68 @@ impl TypedConfig {
             TypedConfig::Server(c) => &c.db,
         }
     }
+
+    /// Секция `embedding:` (общая для обоих профилей).
+    pub fn embedding(&self) -> &EmbeddingConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.embedding,
+            TypedConfig::Server(c) => &c.embedding,
+        }
+    }
+
+    /// Секция `search:` (общая для обоих профилей).
+    pub fn search(&self) -> &SearchConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.search,
+            TypedConfig::Server(c) => &c.search,
+        }
+    }
+
+    /// Секция `chat:` (общая для обоих профилей).
+    pub fn chat(&self) -> &ChatConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.chat,
+            TypedConfig::Server(c) => &c.chat,
+        }
+    }
+
+    /// Секция `ui:` (общая для обоих профилей).
+    pub fn ui(&self) -> &UiConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.ui,
+            TypedConfig::Server(c) => &c.ui,
+        }
+    }
+
+    /// Секция `mcp_http:` (общая для обоих профилей).
+    pub fn mcp_http(&self) -> &McpHttpConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.mcp_http,
+            TypedConfig::Server(c) => &c.mcp_http,
+        }
+    }
+
+    /// Секция `access:` — `None`, если секции нет (гейт выключен).
+    ///
+    /// У server-вида секция есть всегда (у структуры дефолт), у desktop — только
+    /// если записана: `access.enabled` не привязан к профилю.
+    pub fn access(&self) -> Option<&AccessConfig> {
+        match self {
+            TypedConfig::Desktop(c) => c.access.as_ref(),
+            TypedConfig::Server(c) => Some(&c.access),
+        }
+    }
+
+    /// Секция `agent:` — `None`, если секции нет.
+    ///
+    /// Ключ читается независимо от профиля (`hds-mcp::agent`), поэтому серверный вид
+    /// его тоже разбирает — значение совпадает с прежним `dig`.
+    pub fn agent(&self) -> Option<&AgentConfig> {
+        match self {
+            TypedConfig::Desktop(c) => c.agent.as_ref(),
+            TypedConfig::Server(c) => c.agent.as_ref(),
+        }
+    }
 }
 
 /// Дефолт `db.busy_timeout_ms` (ожидание блокировки SQLite) по профилю (M4 §3.4).
@@ -573,6 +635,68 @@ mod typed_tests {
             }
             other => panic!("ожидался server, получено {other:?}"),
         }
+    }
+
+    /// Шаг 6 (продолжение): `mcp_http`, `index.max_file_mb` и «чужие» для профиля
+    /// секции читаются так же, как прежние `dig(...)`.
+    #[test]
+    fn typed_mcp_http_and_gates_match_dig() {
+        let empty = yaml("{}");
+        let d = TypedConfig::from_value(&empty).expect("desktop");
+        assert_eq!(d.ui().host, "127.0.0.1");
+        assert_eq!(d.ui().port, 8765);
+        assert_eq!(d.embedding().dim, 1024);
+        assert_eq!(d.chat().base_url, "http://127.0.0.1:8010/v1");
+        assert_eq!(d.mcp_http().host, "127.0.0.1");
+        assert_eq!(d.mcp_http().port, 8787);
+        assert_eq!(d.mcp_http().path, "/mcp");
+        assert_eq!(d.mcp_http().start_timeout, 30);
+        assert_eq!(d.index().max_file_mb, 200);
+        assert!(d.access().is_none(), "секции нет — гейт выключен");
+        assert!(d.agent().is_none());
+
+        let cfg = yaml(
+            "mcp_http:\n  host: 0.0.0.0\n  port: 9001\n  path: api/mcp\n  start_timeout: 5\n\
+             index:\n  max_file_mb: 50\n\
+             access:\n  enabled: true\n\
+             agent:\n  enabled: true\n",
+        );
+        let t = TypedConfig::from_value(&cfg).expect("desktop");
+        assert_eq!(
+            t.mcp_http().host.as_str(),
+            dig(&cfg, "mcp_http.host").and_then(|v| v.as_str()).unwrap(),
+        );
+        assert_eq!(
+            t.mcp_http().port as u64,
+            dig(&cfg, "mcp_http.port").and_then(|v| v.as_u64()).unwrap(),
+        );
+        assert_eq!(
+            t.mcp_http().start_timeout,
+            dig(&cfg, "mcp_http.start_timeout")
+                .and_then(|v| v.as_u64())
+                .unwrap(),
+        );
+        assert_eq!(t.mcp_http().path, "api/mcp", "путь хранится как записан");
+        assert_eq!(t.index().max_file_mb, 50);
+        // Гейт доступа не привязан к профилю: desktop-конфиг с `access.enabled`
+        // обязан его видеть ровно как `dig` (иначе UI сам себя «открыл» бы).
+        assert_eq!(
+            t.access().map(|a| a.enabled).unwrap_or(false),
+            dig(&cfg, "access.enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        );
+        assert!(t.access().map(|a| a.enabled).unwrap_or(false));
+        assert!(t.agent().map(|a| a.enabled).unwrap_or(false));
+
+        // server-вид: `agent.enabled` тоже разбирается (`hds-mcp` спрашивает его
+        // до всякой проверки профиля).
+        let s = TypedConfig::from_value(&yaml(
+            "profile: server\nagent:\n  enabled: true\naccess:\n  enabled: true\n",
+        ))
+        .expect("server");
+        assert!(s.agent().map(|a| a.enabled).unwrap_or(false));
+        assert!(s.access().map(|a| a.enabled).unwrap_or(false));
     }
 
     /// `index.roots` в обеих формах: разбор паритетен `roots::roots_from_cfg`.

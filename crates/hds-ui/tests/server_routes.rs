@@ -46,6 +46,26 @@ fn agent_routes_absent_in_server_build() {
     let (status, _, body) = route("POST", "/api/agent/decision", "", &h, "{}");
     assert_eq!(status, 404, "{body}");
 
+    // B-3 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-3): в серверной сборке страница
+    // администратора не содержит вкладки «Агент» — ни кнопки, ни разметки, ни
+    // скрипта; остальные разделы остаются на месте.
+    let (status, ctype, body) = route("GET", "", "", &h, "");
+    assert_eq!(status, 200, "GET /: {body}");
+    assert!(ctype.contains("text/html"), "GET /: {ctype}");
+    for marker in ["agtab", "agmsg", "tab-agent", "loadAgentProjects"] {
+        assert!(!body.contains(marker), "GET /: остался {marker}");
+    }
+    for marker in ["tab-transcribe", "loadTrList"] {
+        assert!(body.contains(marker), "GET /: пропал {marker}");
+    }
+    // B-5: карточка «Анонимизация» зависит от фичи, а не от профиля (она описана и
+    // для server-профиля), поэтому её наличие сверяется с `cfg!(feature)`.
+    assert_eq!(
+        body.contains("tab-anonymize"),
+        cfg!(feature = "anonymize"),
+        "GET /: карточка «Анонимизация» не совпадает с фичей `anonymize`"
+    );
+
     std::env::remove_var("HDS_CONFIG");
     let _ = std::fs::remove_dir_all(&dir);
 }

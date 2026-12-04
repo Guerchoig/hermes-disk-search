@@ -33,10 +33,16 @@ pub fn me_json(auth: Option<&AuthCtx>) -> Value {
 }
 
 /// `mcp_http.path` из конфига (без завершающего `/`).
+///
+/// Шаг 6 плана: значение берётся из типизированного конфига (или прежним `dig`, если
+/// разбор не удался); нормализация ниже одинакова для обоих источников.
 fn mcp_path(cfg: &Config) -> String {
-    dig(cfg, "mcp_http.path")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
+    let typed = crate::typed(cfg);
+    let raw = match typed.as_ref() {
+        Some(t) => Some(t.mcp_http().path.as_str()),
+        None => dig(cfg, "mcp_http.path").and_then(|v| v.as_str()),
+    };
+    raw.map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_MCP_PATH)
         .trim_end_matches('/')
@@ -52,15 +58,24 @@ fn mcp_path(cfg: &Config) -> String {
 pub fn client_json() -> Value {
     let cfg = load().unwrap_or(Config::Null);
     let path = mcp_path(&cfg);
-    let host = dig(&cfg, "mcp_http.host")
-        .and_then(|v| v.as_str())
+    // Шаг 6 плана: `mcp_http.host/port` из типизированного конфига; нормализация
+    // (trim, пустое → дефолт, порт вне u16 → дефолт) общая с прежним `dig`-путём.
+    let typed = crate::typed(&cfg);
+    let raw_host = match typed.as_ref() {
+        Some(t) => Some(t.mcp_http().host.as_str()),
+        None => dig(&cfg, "mcp_http.host").and_then(|v| v.as_str()),
+    };
+    let host = raw_host
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let port = dig(&cfg, "mcp_http.port")
-        .and_then(|v| v.as_u64())
-        .and_then(|v| u16::try_from(v).ok())
-        .unwrap_or(DEFAULT_MCP_PORT);
+    let port = match typed.as_ref() {
+        Some(t) => t.mcp_http().port,
+        None => dig(&cfg, "mcp_http.port")
+            .and_then(|v| v.as_u64())
+            .and_then(|v| u16::try_from(v).ok())
+            .unwrap_or(DEFAULT_MCP_PORT),
+    };
     let have: Vec<String> = client::packages_in(&project_root())
         .iter()
         .filter_map(|p| p.file_name().and_then(|n| n.to_str()))

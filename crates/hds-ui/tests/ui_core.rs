@@ -701,6 +701,8 @@ fn access_token_new_issues_working_token() {
 // --- P5: закладка «Анонимизация» (PLAN_ANONYMIZER_SIDECAR §2.5) ---
 
 /// Страница содержит закладку, карточку и API-маршруты анонимизации.
+/// B-5: карточка компилируется только с фичей `anonymize`.
+#[cfg(feature = "anonymize")]
 #[test]
 fn page_has_anonymize_tab() {
     let (_, _, body) = route("GET", "/", "", &ReqHeaders::default(), "");
@@ -731,6 +733,7 @@ fn page_has_anonymize_tab() {
 }
 
 /// Статус акта доступен сразу (акта нет — нейтральное состояние, без воркера).
+#[cfg(feature = "anonymize")]
 #[test]
 fn anonymize_status_is_idle_shape() {
     let (status, _, body) = route(
@@ -747,6 +750,7 @@ fn anonymize_status_is_idle_shape() {
 }
 
 /// POST без CSRF-заголовка отклоняется (как остальные POST-маршруты UI).
+#[cfg(feature = "anonymize")]
 #[test]
 fn anonymize_run_requires_csrf() {
     let bad = ReqHeaders {
@@ -761,6 +765,7 @@ fn anonymize_run_requires_csrf() {
 
 /// Пустой путь/неизвестное действие/пустой список — понятные ошибки без запуска
 /// воркера (валидация идёт до чтения конфига и spawn).
+#[cfg(feature = "anonymize")]
 #[test]
 fn anonymize_run_validates_body() {
     let (status, _, body) = route("POST", "/api/anonymize/run", "", &h(), "{}");
@@ -801,6 +806,7 @@ fn anonymize_run_validates_body() {
 }
 
 /// Пустой выходной каталог не пишется в config.yaml (валидация до файла).
+#[cfg(feature = "anonymize")]
 #[test]
 fn anonymize_out_dir_rejects_empty() {
     let (status, _, body) = route(

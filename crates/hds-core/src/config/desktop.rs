@@ -12,7 +12,8 @@ use serde::Deserialize;
 use serde_yaml::Value;
 
 use super::schema::{
-    AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, SearchConfig, UiConfig,
+    AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, McpHttpConfig,
+    SearchConfig, UiConfig,
 };
 use super::Profile;
 
@@ -22,7 +23,7 @@ use super::Profile;
 pub struct DesktopConfig {
     /// `db_path` (ключ верхнего уровня) — абсолютный или относительно `state_dir`.
     pub db_path: Option<String>,
-    /// `index:` — корни, исключения, CLIP.
+    /// `index:` — корни, исключения, CLIP, предел размера файла.
     pub index: IndexConfig,
     /// `db:` — параметры подключения (busy timeout, journal, read-only).
     pub db: DbConfig,
@@ -34,6 +35,11 @@ pub struct DesktopConfig {
     pub chat: ChatConfig,
     /// `ui:` — адрес веб-интерфейса.
     pub ui: UiConfig,
+    /// `mcp_http:` — общий MCP-сервер disk-search.
+    pub mcp_http: McpHttpConfig,
+    /// `access:` — гейт доступа. Секция есть и в desktop-профиле: включение гейта
+    /// решает только `access.enabled` (`PLAN_SERVER_MULTILUSER.md`), профиль — нет.
+    pub access: Option<AccessConfig>,
     /// `agent:` — анонимная зона. **Только desktop**; полный разбор —
     /// `hds-agent::settings`.
     pub agent: Option<AgentConfig>,

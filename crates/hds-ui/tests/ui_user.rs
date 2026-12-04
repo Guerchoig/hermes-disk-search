@@ -387,8 +387,9 @@ fn user_page_has_three_blocks() {
             "админский маршрут {admin} на странице пользователя"
         );
     }
+    let admin_page = page::page();
     assert!(
-        page::PAGE.contains("trinboxind") && page::PAGE.contains("troutind"),
+        admin_page.contains("trinboxind") && admin_page.contains("troutind"),
         "нет индикаторов «исключена из индексации» на админской странице"
     );
 }

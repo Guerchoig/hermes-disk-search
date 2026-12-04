@@ -27,7 +27,10 @@ hds-search = { path = "../hds-search" }
 # а не своя сборка конфига/БД/воркера.
 hds-app = { path = "../hds-app" }
 hds-mcp = { path = "../hds-mcp" }
-hds-ui = { path = "../hds-ui" }
+# B-4 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-4): профиль UI выбирается фичами крейта
+# (см. `[features]` ниже), поэтому default-фичи `hds-ui` здесь сняты: иначе серверная
+# сборка CLI всё равно тянула бы desktop-UI.
+hds-ui = { path = "../hds-ui", default-features = false }
 rusqlite.workspace = true
 serde_json.workspace = true
 # `hds config init`: разбор/валидация отрендеренного серверного конфига
@@ -45,6 +48,31 @@ serde_yaml.workspace = true
 # F7: `ort_env_singleton.rs` проверяет, что CLIP и диаризация в одном процессе
 # (§ревью M4) используют общее ONNX-окружение `hds-ort`.
 hds-diarize = { path = "../hds-diarize" }
+
+[features]
+# B-4 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-4): профиль поставки. Имена фич те же,
+# что у `hds-ui`, и пробрасываются в неё один в один.
+#
+# ВНИМАНИЕ: фичи **неаддитивны** — агентские модули и маршруты `hds-ui` живут под
+# `cfg(all(feature = "desktop", not(feature = "server")))`. Объединение профилей в
+# одной сборке (`--features desktop,server` или транзитивное включение `server`)
+# выключит вкладку «Агент» в desktop-бинаре, поэтому профиль выбирается ровно один:
+#
+#   desktop (по умолчанию) — прежнее поведение: `cargo build -p hds-cli`;
+#   server                 — `cargo build -p hds-cli --no-default-features --features server`
+#                            (серверная поставка добавляет ещё `anonymize`, см. ниже).
+#
+# `--no-default-features` без явной фичи даёт UI без профиля (поведение как у
+# серверной сборки); после сборки серверного бинаря `GET /api/agent/projects`
+# обязан отвечать 404, desktop-бинаря — не 404.
+default = ["desktop", "anonymize"]
+desktop = ["hds-ui/desktop"]
+server = ["hds-ui/server"]
+# B-5 (`ARCHITECTURE_REFACTOR_BACKLOG.md` §B-5): карточка «Анонимизация» в UI
+# (`hds-ui/anonymize`). Фича аддитивна: серверная поставка собирается как
+# `--no-default-features --features server,anonymize` (так делает
+# `installers/build_rust_release.ps1`), а урезанная — без неё.
+anonymize = ["hds-ui/anonymize"]
 
 [[bin]]
 name = "hds"

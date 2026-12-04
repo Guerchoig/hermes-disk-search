@@ -95,6 +95,22 @@ SOURCE="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -z "$ROOT" ]; then ROOT="$SOURCE"; fi
 INSTALL_TARGET="$ROOT"
 
+# --- B-4 (ARCHITECTURE_REFACTOR_BACKLOG.md section B-4): the archive carries
+# profile.txt (desktop|server) written by build_rust_release.ps1 -Profile. A server
+# install needs the binary built with --no-default-features --features server; in a
+# desktop build the agent tab and the /api/agent/* routes are compiled in. Warn only:
+# archives built by an older tool simply have no profile.txt.
+if [ -f "$SOURCE/profile.txt" ]; then
+    PKG_PROFILE="$(head -n 1 "$SOURCE/profile.txt" | tr -d ' \r')"
+    if [ "$PKG_PROFILE" = "server" ]; then
+        echo "[ok] archive profile: server"
+    elif [ -n "$PKG_PROFILE" ]; then
+        echo "[!!] archive profile is '$PKG_PROFILE', not 'server': the agent tab and /api/agent/* are compiled in (rebuild with build_rust_release.ps1 -Profile server)"
+    fi
+else
+    echo "[..] profile.txt not found in the archive: cannot confirm this is a server build"
+fi
+
 # --- 0.20.3: register the daemons against a VERSION, not against the unpacked tree.
 # LaunchDaemons keep an ABSOLUTE path to hds; when they point at <root>/bin/hds (a
 # plain "unpack into the install folder" flow), update.command can not replace that

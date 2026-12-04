@@ -68,6 +68,9 @@ pub struct IndexConfig {
     pub exclude_paths: Vec<String>,
     /// `index.clip` — контентный поиск по картинкам (дефолт `true`, как `hds-search`).
     pub clip: bool,
+    /// `index.max_file_mb` — предел размера файла для зеркала агента
+    /// (`hds agent sync`, В-3; дефолт 200 МБ — как прежний `dig`-фолбэк).
+    pub max_file_mb: u64,
 }
 
 impl Default for IndexConfig {
@@ -77,6 +80,7 @@ impl Default for IndexConfig {
             exclude_dirs: Vec::new(),
             exclude_paths: Vec::new(),
             clip: true,
+            max_file_mb: 200,
         }
     }
 }
@@ -223,7 +227,12 @@ impl Default for UiConfig {
     }
 }
 
-/// Секция `access:` — авторизация (M1). Есть только в server-профиле.
+/// Секция `access:` — авторизация (M1).
+///
+/// Профиль её **не** включает и не выключает: гейт решает только `access.enabled`
+/// (`PLAN_SERVER_MULTILUSER.md`, решения 07.10.2026). Поэтому секция разбирается и в
+/// desktop-виде — конфиг без `profile:` с `access.enabled: true` обязан включать
+/// гейт ровно как раньше (`middleware::auth`, `hds-mcp::auth`).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct AccessConfig {
@@ -232,7 +241,40 @@ pub struct AccessConfig {
     pub enabled: bool,
 }
 
-/// Секция `agent:` — анонимная зона (TR-6.x, TR-8.3). Только desktop-профиль.
+/// Секция `mcp_http:` — общий MCP-сервер disk-search (streamable-http).
+///
+/// Один инстанс на машину. Ключи читают UI (`/api/mcp-http`, установка клиента) и
+/// `hds mcp-http` (check/start/stop/status). Значения хранятся **как записаны**:
+/// нормализацию пути (`/mcp`, срезание `/`) каждый потребитель делает сам — шаг 6
+/// плана переносит чтение на типизированный вид без изменения поведения.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct McpHttpConfig {
+    /// `mcp_http.host` (дефолт `127.0.0.1`).
+    pub host: String,
+    /// `mcp_http.port` (дефолт 8787).
+    pub port: u16,
+    /// `mcp_http.path` — путь эндпоинта (дефолт `/mcp`).
+    pub path: String,
+    /// `mcp_http.start_timeout` — ожидание старта, с (дефолт 30).
+    pub start_timeout: u64,
+}
+
+impl Default for McpHttpConfig {
+    fn default() -> Self {
+        McpHttpConfig {
+            host: "127.0.0.1".to_string(),
+            port: 8787,
+            path: "/mcp".to_string(),
+            start_timeout: 30,
+        }
+    }
+}
+
+/// Секция `agent:` — анонимная зона (TR-6.x, TR-8.3). Функциональность desktop-профиля,
+/// но **ключ** читается независимо от профиля (`hds-mcp::agent` спрашивает
+/// `agent.enabled` до всякой проверки профиля), поэтому поле есть в обеих структурах:
+/// разбор обязан давать то же значение, что прежний `dig`.
 ///
 /// Здесь только ключи, которые читает `hds-core` (`roots::agent_enabled`,
 /// `agent_root`); полный разбор — `hds-agent::settings`.

@@ -307,24 +307,47 @@ fn build_tree(walk: bool) -> Value {
             return json!({ "error": e.message(), "trees": [], "dirs": 0, "disk_files": 0, "truncated": false })
         }
     };
-    let excl: HashSet<String> = dig(&cfg, "index.exclude_dirs")
-        .and_then(|v| v.as_sequence())
-        .map(|seq| {
-            seq.iter()
-                .filter_map(|x| x.as_str())
-                .map(|s| s.to_lowercase())
-                .collect()
-        })
-        .unwrap_or_default();
-    let roots: Vec<PathBuf> = dig(&cfg, "index.roots")
-        .and_then(|v| v.as_sequence())
-        .map(|seq| {
-            seq.iter()
-                .filter_map(|x| x.as_str())
-                .map(PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default();
+    // Шаг 6 плана: `index.*` из типизированного конфига, `dig` — фолбэк при ошибке
+    // разбора. Корни берутся только строковой формы (`RootEntry::Path`) — ровно как
+    // прежний `as_str()`: объектные записи `{path, project}` дерево не показывает
+    // (расхождение с `hds_core::roots::roots_from_cfg` сохранено намеренно — шаг 6
+    // не меняет поведение).
+    let (excl, roots) = match crate::typed(&cfg) {
+        Some(t) => {
+            let idx = t.index();
+            let excl: HashSet<String> = idx.exclude_dirs.iter().map(|s| s.to_lowercase()).collect();
+            let roots: Vec<PathBuf> = idx
+                .roots
+                .iter()
+                .filter_map(|r| match r {
+                    hds_core::config::RootEntry::Path(p) => Some(PathBuf::from(p)),
+                    hds_core::config::RootEntry::Entry { .. } => None,
+                })
+                .collect();
+            (excl, roots)
+        }
+        None => {
+            let excl: HashSet<String> = dig(&cfg, "index.exclude_dirs")
+                .and_then(|v| v.as_sequence())
+                .map(|seq| {
+                    seq.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| s.to_lowercase())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let roots: Vec<PathBuf> = dig(&cfg, "index.roots")
+                .and_then(|v| v.as_sequence())
+                .map(|seq| {
+                    seq.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(PathBuf::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            (excl, roots)
+        }
+    };
 
     let mut disk: HashMap<PathBuf, (i64, f64)> = HashMap::new();
     let mut truncated = false;

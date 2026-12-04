@@ -25,6 +25,12 @@
 //!   метки, настройки, события): ответ — [`agent_service::Reply`], HTTP/SSE
 //!   остаётся у интерфейса (шаг 17 плана);
 //! * [`agent_session`] — состояние вкладки «Агент»: ходы, кольцо событий, чат;
+//! * [`service_control`] — управление ролями служб пакета: тело ответа и подсказки
+//!   (`control_reply`), ожидание останова (`wait_stopped`, `RESTART_STOP_TIMEOUT`);
+//! * [`transcribe_service`] — вкладка «Транскрибация» (список `out_dir`, превью,
+//!   метки спикеров, подстановка имён с `.bak`/sidecar, демон `transcribe-watch`):
+//!   перенесена из `hds-ui` (шаг 6 плана, продолжение); транспорт/HTTP остаётся
+//!   у интерфейса;
 //! * [`config_edit`] — правка `config.yaml` из UI (корни, транскрибация, агент).
 
 pub mod agent_service;
@@ -35,8 +41,10 @@ pub mod domain;
 pub mod index_service;
 pub mod process;
 pub mod search_service;
+pub mod service_control;
 pub mod shared;
 pub mod sidecar_pool;
+pub mod transcribe_service;
 
 pub use agent_service::{Reply, ServiceReply};
 pub use context::AppContext;
