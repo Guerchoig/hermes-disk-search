@@ -366,16 +366,12 @@ foreach ($k in ($fanOut.Keys | Sort-Object)) {
 
 
 
-# --- cycles ---
+# --- God-object candidates (score) ---
+# Cycle detection is not implemented yet, so this table is NOT printed under a
+# "cycles" heading: the map states the fact explicitly instead of lying.
 [void]$deps.Add("")
-[void]$deps.Add("### 4.3 Module cycles")
+[void]$deps.Add("### 4.3 God-object candidates (score)")
 [void]$deps.Add("")
-$adj = @{}
-foreach ($e in $uniqEdges) {
-    if (-not $adj.ContainsKey($e.From)) { $adj[$e.From] = @() }
-    $adj[$e.From] = @($adj[$e.From] + $e.To | Sort-Object -Unique)
-}
-$state = @{}
 [void]$deps.Add("| Module | LOC | pub | fan-in | fan-out |")
 [void]$deps.Add("|---|---|---|---|---|")
 $rows = @()

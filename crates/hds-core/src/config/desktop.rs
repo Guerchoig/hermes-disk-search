@@ -48,7 +48,7 @@ pub struct DesktopConfig {
     /// `rerank:` — реранкер `ask_my_files` (домен `hds-search`).
     pub rerank: RerankConfig,
     /// `access:` — гейт доступа. Секция есть и в desktop-профиле: включение гейта
-    /// решает только `access.enabled` (`PLAN_SERVER_MULTILUSER.md`), профиль — нет.
+    /// решает только `access.enabled` (`PLAN_SERVER_MULTIUSER.md`), профиль — нет.
     pub access: Option<AccessConfig>,
     /// `agent:` — анонимная зона. **Только desktop**; полный разбор —
     /// `hds-agent::settings`.

@@ -400,14 +400,14 @@ impl Default for UiConfig {
 /// Секция `access:` — авторизация (M1).
 ///
 /// Профиль её **не** включает и не выключает: гейт решает только `access.enabled`
-/// (`PLAN_SERVER_MULTILUSER.md`, решения 07.10.2026). Поэтому секция разбирается и в
+/// (`PLAN_SERVER_MULTIUSER.md`, решения 07.10.2026). Поэтому секция разбирается и в
 /// desktop-виде — конфиг без `profile:` с `access.enabled: true` обязан включать
 /// гейт ровно как раньше (`middleware::auth`, `hds-mcp::auth`).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct AccessConfig {
     /// `access.enabled` — включён ли гейт доступа. **Не** включается профилем:
-    /// решает только это значение (`PLAN_SERVER_MULTILUSER.md`, решения 07.10.2026).
+    /// решает только это значение (`PLAN_SERVER_MULTIUSER.md`, решения 07.10.2026).
     pub enabled: bool,
     /// `access.token_ttl_days` — TTL авто-выданных токенов, дни (`None` — 90).
     pub token_ttl_days: Option<u64>,
