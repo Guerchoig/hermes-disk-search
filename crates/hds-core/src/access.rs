@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::config::{dig, replace_file, Config};
+use crate::config::{dig, replace_file, Config, TypedConfig};
 use crate::error::{CoreError, Result};
 
 /// TTL токена по умолчанию, дней (`access.token_ttl_days`).
@@ -183,10 +183,13 @@ pub fn verify_password(hash: &str, password: &str) -> bool {
 
 /// TTL токена из конфига: `access.token_ttl_days` (дефолт 90).
 pub fn token_ttl_days(cfg: &Config) -> u64 {
-    dig(cfg, "access.token_ttl_days")
-        .and_then(|v| v.as_u64())
-        .filter(|d| *d > 0)
-        .unwrap_or(DEFAULT_TOKEN_TTL_DAYS)
+    // `access.token_ttl_days` — поле типизированной секции `access` (шаг 6,
+    // парсеры доменов); при ошибке разбора — прежний `dig`-фолбэк.
+    let raw = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.access().and_then(|a| a.token_ttl_days),
+        Err(_) => dig(cfg, "access.token_ttl_days").and_then(|v| v.as_u64()),
+    };
+    raw.filter(|d| *d > 0).unwrap_or(DEFAULT_TOKEN_TTL_DAYS)
 }
 
 /// hex(sha256(plain)) — как хранится `token_sha256`.

@@ -32,8 +32,8 @@ pub mod server;
 pub use desktop::DesktopConfig;
 pub use schema::{
     unknown_top_level, AccessConfig, AgentConfig, ChatConfig, ChunkConfig, DbConfig,
-    EmbeddingConfig, IndexConfig, McpHttpConfig, RerankConfig, RootEntry, SearchConfig, UiConfig,
-    WatchConfig, KNOWN_TOP_LEVEL,
+    EmbeddingConfig, HttpConfig, IndexConfig, McpHttpConfig, RerankConfig, RootEntry, SearchConfig,
+    UiConfig, WatchConfig, KNOWN_TOP_LEVEL,
 };
 pub use server::ServerConfig;
 
@@ -196,10 +196,14 @@ pub fn dig<'a>(cfg: &'a Value, dotted: &str) -> Option<&'a Value> {
 /// **каталога состояния** (`state_dir`; M2 T2): desktop — корень проекта
 /// (прежнее поведение), server — системный каталог.
 pub fn db_abs_path(cfg: &Config) -> PathBuf {
-    let raw = dig(cfg, "db_path")
-        .and_then(|v| v.as_str())
-        .unwrap_or("index.db");
-    let p = PathBuf::from(raw);
+    // `db_path` — ключ верхнего уровня: типизированный вид, при ошибке — прежний `dig`.
+    let raw = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.db_path().map(|s| s.to_string()),
+        Err(_) => dig(cfg, "db_path")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    };
+    let p = PathBuf::from(raw.unwrap_or_else(|| "index.db".to_string()));
     if p.is_absolute() {
         p
     } else {
@@ -432,6 +436,23 @@ impl TypedConfig {
         }
     }
 
+    /// Секция `http:` — пределы HTTP-сервера UI/MCP (общая для обоих профилей).
+    pub fn http(&self) -> &HttpConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.http,
+            TypedConfig::Server(c) => &c.http,
+        }
+    }
+
+    /// Ключ `trusted_proxy` верхнего уровня (дефолт `false` — заголовки прокси
+    /// игнорируются, см. `hds_core::net`).
+    pub fn trusted_proxy(&self) -> bool {
+        match self {
+            TypedConfig::Desktop(c) => c.trusted_proxy,
+            TypedConfig::Server(c) => c.trusted_proxy,
+        }
+    }
+
     /// Секция `access:` — `None`, если секции нет (гейт выключен).
     ///
     /// У server-вида секция есть всегда (у структуры дефолт), у desktop — только
@@ -469,10 +490,14 @@ pub fn db_busy_timeout_default(p: Profile) -> i64 {
 
 /// `db.busy_timeout_ms`: ожидание блокировки SQLite, мс (M4 T1).
 pub fn db_busy_timeout_ms(cfg: &Config) -> i64 {
-    dig(cfg, "db.busy_timeout_ms")
-        .and_then(|v| v.as_i64())
-        .unwrap_or_else(|| db_busy_timeout_default(profile(cfg)))
-        .max(0)
+    // Секция `db:` — общая: типизированный вид, при ошибке разбора — прежний `dig`.
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.db().busy_timeout_ms(t.profile()),
+        Err(_) => dig(cfg, "db.busy_timeout_ms")
+            .and_then(|v| v.as_i64())
+            .unwrap_or_else(|| db_busy_timeout_default(profile(cfg)))
+            .max(0),
+    }
 }
 
 /// Дефолт `db.read_only_conns` по профилю (M4 §3.4).
@@ -485,9 +510,12 @@ pub fn db_read_only_conns_default(p: Profile) -> bool {
 
 /// `db.read_only_conns`: открывать читателям БД в read-only режиме.
 pub fn db_read_only_conns(cfg: &Config) -> bool {
-    dig(cfg, "db.read_only_conns")
-        .and_then(|v| v.as_bool())
-        .unwrap_or_else(|| db_read_only_conns_default(profile(cfg)))
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.db().read_only_conns(t.profile()),
+        Err(_) => dig(cfg, "db.read_only_conns")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| db_read_only_conns_default(profile(cfg))),
+    }
 }
 
 /// Дефолт `llm_server.parallel` (слоты чата) по профилю (M4 §3.1).
@@ -514,6 +542,11 @@ pub fn llm_parallel(cfg: &Config) -> i64 {
 /// `chat.provider`: `local` (дефолт) | `remote` (M5 §3.2, контракт —
 /// `PLAN_M4_CONCURRENCY_SLA.md` §3.5). Неизвестное значение → `local`.
 pub fn chat_provider(cfg: &Config) -> String {
+    // `chat.provider` — общая секция: типизированный вид (нормализация та же),
+    // при ошибке разбора — прежний `dig`.
+    if let Ok(t) = TypedConfig::from_value(cfg) {
+        return t.chat().provider().to_string();
+    }
     let v = dig(cfg, "chat.provider")
         .and_then(|v| v.as_str())
         .unwrap_or("local")
@@ -529,11 +562,13 @@ pub fn chat_provider(cfg: &Config) -> String {
 /// `chat.api_key` — Bearer-токен внешнего API (только `provider: remote`).
 /// `-` — явное «без ключа». В диагностиках не печатать (секрет).
 pub fn chat_api_key(cfg: &Config) -> String {
-    dig(cfg, "chat.api_key")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string()
+    let raw = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.chat().api_key.clone(),
+        Err(_) => dig(cfg, "chat.api_key")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    };
+    raw.unwrap_or_default().trim().to_string()
 }
 
 /// `db.journal_mode`: режим журнала, который писатель (`open_rw`) ставит PRAGMA'ой.
@@ -542,10 +577,13 @@ pub fn chat_api_key(cfg: &Config) -> String {
 /// наследуют его и сами PRAGMA не ставят. Бэкап — только `VACUUM INTO`/`.backup`
 /// (копировать файлы WAL «на горячую» нельзя — пометка для Э10).
 pub fn db_journal_mode(cfg: &Config) -> String {
-    dig(cfg, "db.journal_mode")
-        .and_then(|v| v.as_str())
-        .unwrap_or("wal")
-        .to_string()
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.db().journal_mode(),
+        Err(_) => dig(cfg, "db.journal_mode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("wal")
+            .to_string(),
+    }
 }
 
 /// Атомарная замена файла с ретраями на `PermissionError` (как `config.replace_file`).
@@ -844,6 +882,73 @@ mod typed_tests {
                 .or_else(|| dig(&cfg, "chat.max_tokens"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(600)
+        );
+    }
+
+    /// Этап 3 (парсеры доменов): `http.*`, `trusted_proxy`, `access.token_ttl_days`,
+    /// `index.ffmpeg_cmd`/CLIP-пути — паритет с `dig` (шаблон + явные значения).
+    #[test]
+    fn typed_http_trusted_proxy_and_paths_match_dig() {
+        let tpl = include_str!("../../../../config.example.yaml");
+        let desktop = tpl
+            .split("# === SERVER ONLY ===")
+            .next()
+            .expect("desktop half");
+        let cfg: Config = serde_yaml::from_str(desktop).expect("desktop-половина шаблона");
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+
+        // В шаблоне секции `http:` нет — действуют прежние фолбэки `net.rs`.
+        assert_eq!(t.http().max_body_kb, 512);
+        assert_eq!(t.http().max_conns, 32);
+        assert_eq!(t.http().read_timeout_sec, 30);
+        assert_eq!(
+            t.trusted_proxy(),
+            dig(&cfg, "trusted_proxy")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        );
+
+        // Явные значения читаются ровно как `dig`.
+        let cfg = yaml(
+            "trusted_proxy: true\n\
+             http:\n  max_body_kb: 64\n  max_conns: 8\n  read_timeout_sec: 5\n\
+             access:\n  enabled: true\n  token_ttl_days: 7\n\
+             index:\n  ffmpeg_cmd: \"C:/ffmpeg/bin/ffmpeg.exe\"\n\
+             \x20 clip_vision_model: \"D:/m/vision.onnx\"\n\
+             \x20 clip_text_model: \"D:/m/text.onnx\"\n\
+             \x20 clip_tokenizer: \"D:/m/tokenizer.json\"\n",
+        );
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+        assert!(t.trusted_proxy());
+        assert_eq!(t.http().max_body_kb, 64);
+        assert_eq!(t.http().max_conns, 8);
+        assert_eq!(t.http().read_timeout_sec, 5);
+        assert_eq!(t.access().and_then(|a| a.token_ttl_days), Some(7));
+        let i = t.index();
+        assert_eq!(
+            i.ffmpeg_cmd.as_deref(),
+            dig(&cfg, "index.ffmpeg_cmd").and_then(|v| v.as_str())
+        );
+        assert_eq!(
+            i.clip_vision_model.as_deref(),
+            dig(&cfg, "index.clip_vision_model").and_then(|v| v.as_str())
+        );
+        assert_eq!(
+            i.clip_text_model.as_deref(),
+            dig(&cfg, "index.clip_text_model").and_then(|v| v.as_str())
+        );
+        assert_eq!(
+            i.clip_tokenizer.as_deref(),
+            dig(&cfg, "index.clip_tokenizer").and_then(|v| v.as_str())
+        );
+
+        // Пустой конфиг: прокси не доверяем, секции `access` нет, `http` — дефолты.
+        let empty = TypedConfig::from_value(&yaml("{}")).expect("typed");
+        assert!(!empty.trusted_proxy());
+        assert!(empty.access().is_none());
+        assert_eq!(
+            (empty.http().max_body_kb, empty.http().max_conns),
+            (512, 32)
         );
     }
 

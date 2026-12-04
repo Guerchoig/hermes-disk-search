@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use crate::config::{dig, Config};
+use crate::config::{dig, Config, TypedConfig};
 
 /// Поиск программы в `PATH` (порт `shutil.which`).
 ///
@@ -116,7 +116,15 @@ fn standard_ffmpeg_paths() -> Vec<PathBuf> {
 /// Явный ключ конфига сильнее всего, но только если файл существует (опечатка в
 /// пути не должна «прятать» ffmpeg из `PATH`).
 pub fn find_ffmpeg(cfg: &Config) -> Option<PathBuf> {
-    if let Some(cmd) = dig(cfg, "index.ffmpeg_cmd").and_then(|v| v.as_str()) {
+    // `index.ffmpeg_cmd` — общая секция: типизированный вид (шаг 6, парсеры
+    // доменов), при ошибке разбора конфига — прежний `dig`-фолбэк.
+    let configured = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.index().ffmpeg_cmd.clone(),
+        Err(_) => dig(cfg, "index.ffmpeg_cmd")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    };
+    if let Some(cmd) = configured.as_deref() {
         let p = std::path::Path::new(cmd.trim());
         if !cmd.trim().is_empty() && p.is_file() {
             return Some(p.to_path_buf());

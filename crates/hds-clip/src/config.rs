@@ -21,25 +21,30 @@ impl ClipConfig {
     /// Собрать из конфига; пути по умолчанию — каталог экспорта спайка 4.
     pub fn from_config(cfg: &Config) -> Self {
         let base = super::default_onnx_dir();
-        // `index.clip` — общая секция: сначала типизированный вид (дефолт `true`
-        // как в `IndexConfig`), при ошибке разбора конфига — прежний `dig`-фолбэк.
-        let enabled = match TypedConfig::from_value(cfg) {
-            Ok(t) => t.index().clip,
-            Err(_) => dig(cfg, "index.clip")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
+        // `index.clip*` — общие ключи: типизированный вид (шаг 6, парсеры доменов),
+        // при ошибке разбора конфига — прежние `dig`-фолбэки (`path_or`).
+        let typed = TypedConfig::from_value(cfg).ok();
+        let vision_default = base.join("vision").join("clip_vision.onnx");
+        let text_default = base.join("text").join("clip_text_dense.onnx");
+        let (enabled, vision_model, text_model, tokenizer) = match typed.as_ref() {
+            Some(t) => {
+                let i = t.index();
+                (
+                    i.clip,
+                    path_or_opt(i.clip_vision_model.as_deref(), vision_default),
+                    path_or_opt(i.clip_text_model.as_deref(), text_default),
+                    path_or_opt(i.clip_tokenizer.as_deref(), resolve_tokenizer()),
+                )
+            }
+            None => (
+                dig(cfg, "index.clip")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                path_or(cfg, "index.clip_vision_model", vision_default),
+                path_or(cfg, "index.clip_text_model", text_default),
+                path_or(cfg, "index.clip_tokenizer", resolve_tokenizer()),
+            ),
         };
-        let vision_model = path_or(
-            cfg,
-            "index.clip_vision_model",
-            base.join("vision").join("clip_vision.onnx"),
-        );
-        let text_model = path_or(
-            cfg,
-            "index.clip_text_model",
-            base.join("text").join("clip_text_dense.onnx"),
-        );
-        let tokenizer = path_or(cfg, "index.clip_tokenizer", resolve_tokenizer());
         ClipConfig {
             enabled,
             vision_model,
@@ -52,6 +57,15 @@ impl ClipConfig {
     pub fn models_present(&self) -> bool {
         self.vision_model.is_file() && self.text_model.is_file() && self.tokenizer.is_file()
     }
+}
+
+/// Значение-путь из типизированного вида (непустое после `trim`) либо умолчание.
+fn path_or_opt(value: Option<&str>, default: PathBuf) -> PathBuf {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or(default)
 }
 
 /// Значение-путь из конфига (непустое) либо умолчание.

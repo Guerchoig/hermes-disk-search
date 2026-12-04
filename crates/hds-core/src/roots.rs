@@ -16,7 +16,7 @@
 
 use serde_yaml::Value;
 
-use crate::config::{dig, Config};
+use crate::config::{dig, Config, TypedConfig};
 
 /// Корень индексации с именем проекта.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +55,24 @@ pub fn default_project(path: &str) -> String {
 
 /// Корни из конфига: строки и объекты `{path, project}` (план §3.1).
 pub fn roots_from_cfg(cfg: &Config) -> Vec<Root> {
+    // `index.roots` — общая секция: типизированный вид (шаг 6, парсеры доменов),
+    // при ошибке разбора конфига — прежний разбор `Value`. Паритет обеих форм
+    // закреплён тестом `typed_roots_parse_both_forms_and_match_legacy`.
+    if let Ok(t) = TypedConfig::from_value(cfg) {
+        return t
+            .index()
+            .roots
+            .iter()
+            .map(|e| Root {
+                path: e.path().to_string(),
+                project: e
+                    .project()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| default_project(e.path())),
+            })
+            .collect();
+    }
     dig(cfg, "index.roots")
         .and_then(|v| v.as_sequence())
         .map(|seq| {
@@ -112,17 +130,25 @@ pub fn project_for_path<'a>(roots: &'a [Root], path: &str) -> Option<&'a str> {
 
 /// Включён ли режим анонимной зоны (`agent.enabled`, D9/TR-4.1).
 pub fn agent_enabled(cfg: &Config) -> bool {
-    dig(cfg, "agent.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    // `agent.enabled` — ключ схемы (читается независимо от профиля): типизированный
+    // вид, при ошибке разбора — прежний `dig`.
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.agent().map(|a| a.enabled).unwrap_or(false),
+        Err(_) => dig(cfg, "agent.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 /// Корень анонимной зоны (`agent.root`): строка без пробелов по краям, если задан.
 pub fn agent_root(cfg: &Config) -> Option<String> {
-    dig(cfg, "agent.root")
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let raw = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.agent().and_then(|a| a.root.clone()),
+        Err(_) => dig(cfg, "agent.root")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    };
+    raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// Имя каталога проекта анонимной зоны: `P` + ровно 4 цифры (D21).

@@ -8,15 +8,20 @@
 //! игнорируются**: доверие включается ключом конфига `trusted_proxy: true`
 //! (прокси в приватной сети, прямой доступ к `:8787`/`:8765` снаружи закрыт).
 
-use crate::config::{dig, Config};
+use crate::config::{dig, Config, TypedConfig};
 
 /// Доверять ли заголовкам `X-Forwarded-For`/`X-Forwarded-Proto` (`trusted_proxy`
 /// в конфиге). Дефолт — `false`: сидящий напрямую клиент не должен уметь
 /// подменить свой IP заголовком (аудит/rate-limit ключуются по real-IP).
 pub fn trusted_proxy(cfg: &Config) -> bool {
-    dig(cfg, "trusted_proxy")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    // `trusted_proxy` — ключ верхнего уровня: типизированный вид (шаг 6, парсеры
+    // доменов), при ошибке разбора конфига — прежний `dig`-фолбэк.
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.trusted_proxy(),
+        Err(_) => dig(cfg, "trusted_proxy")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 /// Реальный клиентский IP: без доверенного прокси — `remote_addr`; при
@@ -52,9 +57,13 @@ pub fn request_scheme(xfp: Option<&str>, trusted: bool) -> &'static str {
 /// Лимит тела запроса в байтах (`http.max_body_kb`, дефолт 512 КиБ;
 /// 0 — без лимита — не рекомендуется). Превышение → `413` (M3 T4, ревью F8).
 pub fn max_body_bytes(cfg: &Config) -> usize {
-    let kb = dig(cfg, "http.max_body_kb")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(512);
+    // Секция `http:` — общая: типизированный вид, при ошибке — прежний `dig`.
+    let kb = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.http().max_body_kb,
+        Err(_) => dig(cfg, "http.max_body_kb")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(512),
+    };
     if kb == 0 {
         return usize::MAX; // 0 — без лимита (не рекомендуется)
     }
@@ -64,19 +73,25 @@ pub fn max_body_bytes(cfg: &Config) -> usize {
 /// Предел одновременных соединений (`http.max_conns`, дефолт 32; 0 — без
 /// предела). Сверх предела — короткий `503` без спавна потоков (M3 T4).
 pub fn max_conns(cfg: &Config) -> usize {
-    dig(cfg, "http.max_conns")
-        .and_then(|v| v.as_u64())
-        .map(|v| usize::try_from(v).unwrap_or(0))
-        .unwrap_or(32)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => usize::try_from(t.http().max_conns).unwrap_or(0),
+        Err(_) => dig(cfg, "http.max_conns")
+            .and_then(|v| v.as_u64())
+            .map(|v| usize::try_from(v).unwrap_or(0))
+            .unwrap_or(32),
+    }
 }
 
 /// Таймаут чтения запроса, секунды (`http.read_timeout_sec`, дефолт 30; 0 —
 /// без таймаута). F10.6 (T0): без него «медленный» клиент держит поток
 /// (и слот `max_conns`) бесконечно.
 pub fn read_timeout_sec(cfg: &Config) -> u64 {
-    dig(cfg, "http.read_timeout_sec")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(30)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.http().read_timeout_sec,
+        Err(_) => dig(cfg, "http.read_timeout_sec")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(30),
+    }
 }
 
 #[cfg(test)]

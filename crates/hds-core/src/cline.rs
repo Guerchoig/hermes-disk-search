@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::config::{dig, replace_file, Config};
+use crate::config::{dig, replace_file, Config, TypedConfig};
 
 /// Инструменты MCP-сервера для `autoApprove` (имена — как в `hds_mcp::schema`).
 pub const TOOLS: [&str; 6] = [
@@ -126,16 +126,26 @@ pub fn role_ctx_tokens(cfg: &Config, role: &str, default_ctx: i64) -> i64 {
 
 /// URL общего MCP-инстанса из `mcp_http.*` (как в инсталляторах).
 pub fn mcp_url(cfg: &Config) -> String {
-    let host = dig(cfg, "mcp_http.host")
-        .and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1");
-    let port = dig(cfg, "mcp_http.port")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(8787);
-    let path = dig(cfg, "mcp_http.path")
-        .and_then(|v| v.as_str())
-        .unwrap_or("/mcp");
-    format!("http://{host}:{port}{path}")
+    // `mcp_http.*` — общая секция: типизированный вид (шаг 6, парсеры доменов),
+    // при ошибке разбора — прежние `dig`-фолбэки.
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => {
+            let m = t.mcp_http();
+            format!("http://{}:{}{}", m.host, m.port, m.path)
+        }
+        Err(_) => {
+            let host = dig(cfg, "mcp_http.host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("127.0.0.1");
+            let port = dig(cfg, "mcp_http.port")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(8787);
+            let path = dig(cfg, "mcp_http.path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("/mcp");
+            format!("http://{host}:{port}{path}")
+        }
+    }
 }
 
 /// Цель клиентского режима (Э9/M9): внешний сервер + Bearer-токен.
@@ -422,9 +432,14 @@ pub fn sync_with(
             "клиентский режим: локального llm_server нет — окна моделей не меняем",
         );
     } else {
-        let chat_base = dig(cfg, "chat.base_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("http://127.0.0.1:8010/v1");
+        // `chat.base_url` — общая секция: типизированный вид, при ошибке — `dig`.
+        let typed = TypedConfig::from_value(cfg).ok();
+        let chat_base = match typed.as_ref() {
+            Some(t) => t.chat().base_url.as_str(),
+            None => dig(cfg, "chat.base_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://127.0.0.1:8010/v1"),
+        };
         let chat_ctx = role_ctx_tokens(cfg, "chat", DEFAULT_CHAT_CTX);
         let embed_ctx = role_ctx_tokens(cfg, "embedding", crate::config::EMB_CONTEXT);
         let rerank_ctx = role_ctx_tokens(cfg, "rerank", crate::config::EMB_CONTEXT);

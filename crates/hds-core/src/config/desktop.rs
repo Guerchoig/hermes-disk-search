@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_yaml::Value;
 
 use super::schema::{
-    AccessConfig, AgentConfig, ChatConfig, ChunkConfig, DbConfig, EmbeddingConfig, IndexConfig,
-    McpHttpConfig, RerankConfig, SearchConfig, UiConfig, WatchConfig,
+    AccessConfig, AgentConfig, ChatConfig, ChunkConfig, DbConfig, EmbeddingConfig, HttpConfig,
+    IndexConfig, McpHttpConfig, RerankConfig, SearchConfig, UiConfig, WatchConfig,
 };
 use super::Profile;
 
@@ -41,6 +41,10 @@ pub struct DesktopConfig {
     pub ui: UiConfig,
     /// `mcp_http:` — общий MCP-сервер disk-search.
     pub mcp_http: McpHttpConfig,
+    /// `http:` — пределы HTTP-сервера UI/MCP (тело, соединения, таймаут чтения).
+    pub http: HttpConfig,
+    /// `trusted_proxy` — доверять `X-Forwarded-For`/`Proto` (дефолт `false`).
+    pub trusted_proxy: bool,
     /// `rerank:` — реранкер `ask_my_files` (домен `hds-search`).
     pub rerank: RerankConfig,
     /// `access:` — гейт доступа. Секция есть и в desktop-профиле: включение гейта

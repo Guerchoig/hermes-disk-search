@@ -86,6 +86,14 @@ pub struct IndexConfig {
     pub ocr_lang: String,
     /// `index.ocr_tessdata` — каталог `tessdata` (`None` — стандартные каталоги).
     pub ocr_tessdata: Option<String>,
+    /// `index.ffmpeg_cmd` — путь к `ffmpeg` (`None` — искать в `PATH`).
+    pub ffmpeg_cmd: Option<String>,
+    /// `index.clip_vision_model` — vision-ONNX CLIP (`None` — каталог экспорта).
+    pub clip_vision_model: Option<String>,
+    /// `index.clip_text_model` — text-ONNX CLIP (`None` — каталог экспорта).
+    pub clip_text_model: Option<String>,
+    /// `index.clip_tokenizer` — `tokenizer.json` (`None` — поиск рядом/в HF-кэше).
+    pub clip_tokenizer: Option<String>,
 }
 
 impl Default for IndexConfig {
@@ -102,6 +110,10 @@ impl Default for IndexConfig {
             ocr_tesseract_cmd: None,
             ocr_lang: "rus+eng".to_string(),
             ocr_tessdata: None,
+            ffmpeg_cmd: None,
+            clip_vision_model: None,
+            clip_text_model: None,
+            clip_tokenizer: None,
         }
     }
 }
@@ -397,6 +409,8 @@ pub struct AccessConfig {
     /// `access.enabled` — включён ли гейт доступа. **Не** включается профилем:
     /// решает только это значение (`PLAN_SERVER_MULTILUSER.md`, решения 07.10.2026).
     pub enabled: bool,
+    /// `access.token_ttl_days` — TTL авто-выданных токенов, дни (`None` — 90).
+    pub token_ttl_days: Option<u64>,
 }
 
 /// Секция `mcp_http:` — общий MCP-сервер disk-search (streamable-http).
@@ -425,6 +439,31 @@ impl Default for McpHttpConfig {
             port: 8787,
             path: "/mcp".to_string(),
             start_timeout: 30,
+        }
+    }
+}
+
+/// Секция `http:` — пределы HTTP-сервера UI/MCP (M3 T4, F8).
+///
+/// Читается обоими интерфейсами через `hds_core::net`; дефолты — прежние
+/// `dig`-фолбэки: тело 512 КиБ, 32 соединения, таймаут чтения 30 с.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct HttpConfig {
+    /// `http.max_body_kb` — лимит тела запроса, КиБ (`0` — без лимита).
+    pub max_body_kb: u64,
+    /// `http.max_conns` — предел одновременных соединений (`0` — без предела).
+    pub max_conns: u64,
+    /// `http.read_timeout_sec` — таймаут чтения запроса, с (`0` — без таймаута).
+    pub read_timeout_sec: u64,
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        HttpConfig {
+            max_body_kb: 512,
+            max_conns: 32,
+            read_timeout_sec: 30,
         }
     }
 }

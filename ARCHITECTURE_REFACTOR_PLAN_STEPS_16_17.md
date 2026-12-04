@@ -562,12 +562,15 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 >   `rag_max_tokens` над `max_tokens` (`typed_rag_budget_prefers_rag_max_tokens`).
 > * Стоимость одного разбора — 3,3 мкс (debug, замер на шаблоне), т.е. на пути
 >   запроса (`search`/`ask`) незаметна.
-> * **Осталось (этап 3):** `hds-index` — `diag` по чужим доменам (`llm_server.*`,
->   `gpu.*`, `diarization.*`, `auto_transcribe.*`), `pipeline` (`index.roots`/
->   `exclude_*` через `string_list`), `transcribe`/`autotranscribe` (свой домен,
->   `hds-transcribe`), `hds-core` (`audit`, `cline`, `net`, `queue`, `ratelimit`,
->   `access`, `tools` и хелперы `config/mod.rs`) и `hds-clip`
->   (`index.clip_vision_model`/`clip_text_model`/`clip_tokenizer`).
+> * **Осталось осознанно (свой домен, §6.4):** `hds-core` — `audit.*`, `queue.*`,
+>   `rate_limit.*` (их `from_config` и есть единственный парсер домена; в
+>   типизированном виде они — `Option<Value>`, дублировать парсер незачем),
+>   `llm_server.*`/`llm.*` (`llm_parallel`, `role_ctx_tokens` — домен `hds-llama`),
+>   `cline.slow_machine` (свой ключ синхронизации Cline) и `profile()` (сам разбор
+>   профиля — вход `TypedConfig::from_value`); `hds-index` — `diag` по чужим
+>   доменам (`llm_server.*`, `gpu.*`, `diarization.*`, `auto_transcribe.*`),
+>   `transcribe`/`autotranscribe` (свой домен, `hds-transcribe`), `string_list`
+>   (generic-утилита над `Value`).
 
 > **Выполнено (парсеры доменов, этап 2 — `hds-index`).** Общие секции в
 > `hds-index` читаются через `TypedConfig`: `index.max_file_mb`/`max_media_mb`/
@@ -592,6 +595,31 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 > Проверено: `cargo test -p hds-core` — 100, `-p hds-index --lib`/`--tests` — 51
 > и все интеграционные наборы; живой `hds check` — тексты и значения прежние
 > (в т.ч. `rerank.enabled`, perimeter, `index.transcribe`).
+
+> **Выполнено (парсеры доменов, этап 3 — `hds-core` + `hds-clip`).** Все
+> **общие** секции в `hds-core` читаются через `TypedConfig` (≈18 точек):
+> * `roots` — `index.roots` (типизированный `Vec<RootEntry>` вместо ручного
+>   разбора `Value`; паритет обеих форм закреплён тестом) и `agent.enabled`/`agent.root`;
+> * `net` — `trusted_proxy` и `http.max_body_kb`/`max_conns`/`read_timeout_sec`
+>   (новая секция `HttpConfig`, дефолты 512 КиБ / 32 / 30 с);
+> * `tools` — `index.ffmpeg_cmd`; `access` — `access.token_ttl_days`
+>   (поле `AccessConfig::token_ttl_days: Option<u64>`);
+> * `cline` — `mcp_http.*` (`mcp_url`) и `chat.base_url` (окна моделей Cline);
+> * хелперы `config/mod.rs` — `db_path`, `db_busy_timeout_ms`,
+>   `db_read_only_conns`, `db_journal_mode`, `chat_provider`, `chat_api_key`;
+> * `hds-clip` — `index.clip_vision_model`/`clip_text_model`/`clip_tokenizer`
+>   (`IndexConfig` += `ffmpeg_cmd`, `clip_*`: `Option<String>`).
+>
+> Паритет с `dig` закреплён тестом `typed_http_trusted_proxy_and_paths_match_dig`
+> (шаблон + явные значения) и существующим
+> `typed_roots_parse_both_forms_and_match_legacy`.
+> **Формы, где `dig` остаётся механикой домена** (а не «размазанным парсером»):
+> `audit`/`queue`/`ratelimit` (их `from_config` — единственный парсер), `profile`
+> (вход `TypedConfig::from_value`), `llm_parallel`/`role_ctx_tokens`
+> (`hds-llama`), `cline.slow_machine`.
+> Проверено: `cargo test -p hds-core` — 101, `-p hds-clip`; `clippy -D warnings`
+> и `fmt --check --all` — 0; живой `hds check` — корни, ffmpeg, tesseract,
+> perimeter и реранк печатаются как раньше.
 
 ### 6.5 Порядок
 
