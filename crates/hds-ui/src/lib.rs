@@ -789,6 +789,26 @@ pub fn cline_sync_json() -> Value {
 
 // --- Модель чата (общий llama-рантайм): просмотр и смена --------------------------
 
+/// Спецификатор модели роли chat из **домена** `hds-llama`
+/// ([`hds_llama::config::build`] → `RoleConfig::model_spec`): движок читает
+/// `llm.chat.model` → `llm_server.chat.model` → `shared:chat`.
+///
+/// `dig` остаётся фолбэком: роль `chat` не собирается, когда `chat.provider:
+/// remote` (llm-host её не поднимает) — историческое поведение сохраняется.
+fn chat_model_spec(cfg: &Config) -> String {
+    hds_llama::config::build(&config::config_path(), cfg)
+        .role("chat")
+        .map(|r| r.model_spec.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            dig(cfg, "llm_server.chat.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("shared:chat")
+                .trim()
+                .to_string()
+        })
+}
+
 /// `GET /api/chat-model`: GGUF-модели роли chat в общем рантайме машины
 /// (`models/chat/*.gguf`), активная (`current.json`) и состояние хоста.
 pub fn chat_model_json() -> Value {
@@ -868,11 +888,9 @@ pub fn chat_model_json() -> Value {
             .cmp(b["file"].as_str().unwrap_or(""))
     });
     // Смена манифеста влияет на роль, только если модель берётся из общего рантайма.
-    let spec = dig(&cfg, "llm_server.chat.model")
-        .and_then(|v| v.as_str())
-        .unwrap_or("shared:chat")
-        .trim()
-        .to_string();
+    // Спецификатор модели — из доменного парсера `hds-llama` (шаг 6), а не строкой
+    // `dig`: движок читает `llm.chat.model` → `llm_server.chat.model` → `shared:chat`.
+    let spec = chat_model_spec(&cfg);
     let warn = if spec.eq_ignore_ascii_case("shared:chat") {
         None
     } else {
@@ -2513,5 +2531,52 @@ pub fn access_token_new(body: &str, access_path: Option<&std::path::Path>) -> Re
     match access_save(access_path, &acc) {
         Ok(()) => json_ok(json!({ "token": plain, "expires": expires, "user": login })),
         Err(e) => (500, "application/json", json!({ "error": e }).to_string()),
+    }
+}
+
+#[cfg(test)]
+mod chat_model_tests {
+    use super::chat_model_spec;
+    use hds_core::config::Config;
+
+    fn yaml(text: &str) -> Config {
+        serde_yaml::from_str(text).expect("yaml")
+    }
+
+    /// Спецификатор модели берётся у парсера домена `hds-llama`: та же цепочка
+    /// `llm.chat.model` → `llm_server.chat.model` → `shared:chat`.
+    #[test]
+    fn chat_model_spec_follows_domain_parser() {
+        assert_eq!(chat_model_spec(&yaml("{}")), "shared:chat");
+        assert_eq!(
+            chat_model_spec(&yaml("llm_server:\n  chat:\n    model: \"D:/m/a.gguf\"\n")),
+            "D:/m/a.gguf"
+        );
+        // Новый ключ `llm.chat.model` сильнее прежнего `llm_server.chat.model` —
+        // так его читает движок, поэтому предупреждение идёт за доменом.
+        assert_eq!(
+            chat_model_spec(&yaml(
+                "llm:\n  chat:\n    model: \"D:/m/new.gguf\"\n\
+                 llm_server:\n  chat:\n    model: \"D:/m/old.gguf\"\n"
+            )),
+            "D:/m/new.gguf"
+        );
+    }
+
+    /// `chat.provider: remote` — llm-host не поднимает chat-роль, поэтому
+    /// остаётся прежний `dig`-фолбэк (поведение то же, что до шага 6).
+    #[test]
+    fn chat_model_spec_falls_back_for_remote_provider() {
+        assert_eq!(
+            chat_model_spec(&yaml(
+                "chat:\n  provider: remote\n\
+                 llm_server:\n  chat:\n    model: \"D:/m/a.gguf\"\n"
+            )),
+            "D:/m/a.gguf"
+        );
+        assert_eq!(
+            chat_model_spec(&yaml("chat:\n  provider: remote\n")),
+            "shared:chat"
+        );
     }
 }

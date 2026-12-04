@@ -621,6 +621,29 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 > и `fmt --check --all` — 0; живой `hds check` — корни, ffmpeg, tesseract,
 > perimeter и реранк печатаются как раньше.
 
+> **Выполнено (остаток шага 6 — домен `hds-llama`).** В `hds-ui`
+> (`GET /api/chat-model`) спецификатор модели роли chat берётся у **доменного**
+> парсера: `hds_llama::config::build(…)` → `RoleConfig::model_spec`
+> (`llm.chat.model` → `llm_server.chat.model` → `shared:chat`), а не строкой
+> `dig(cfg, "llm_server.chat.model")`. Хелпер `chat_model_spec` и два
+> юнит-теста (`chat_model_spec_follows_domain_parser`,
+> `chat_model_spec_falls_back_for_remote_provider`) закрепляют:
+> * `chat.provider: remote` — llm-host не поднимает chat-роль, роль в
+>   `LlmHostConfig` отсутствует, поэтому остаётся прежний `dig`-фолбэк
+>   (поведение не меняется);
+> * при заданном `llm.chat.model` предупреждение теперь идёт за движком (он
+>   читает этот ключ первым) — единственное осознанное отличие, и оно в пользу
+>   истины домена;
+> * живой `GET /api/chat-model` на боевом `config.yaml` (`llm_server.chat.model:
+>   "shared:chat"`) вернул `"warn": null` — как и до правки.
+>
+> **Структурный предел (не дефект).** Остальные `llm_server.*`/`gpu.*` через
+> `dig` живут в `hds-core` (`llm_parallel`, `role_ctx_tokens`) и `hds-index`
+> (`diag/gpu`, `diag/index`, `transcribe`): `hds-core` — зависимость
+> `hds-llama`, обратный импорт невозможен; `hds-index` намеренно не зависит от
+> `hds-llama` («общение только по HTTP», `transcribe.rs`). Доменным парсером их
+> может читать только интерфейсный слой — он и читает.
+
 ### 6.5 Порядок
 
 1. `hds-core`: `McpHttpConfig`, `max_file_mb`, аксессоры `TypedConfig` + тесты
