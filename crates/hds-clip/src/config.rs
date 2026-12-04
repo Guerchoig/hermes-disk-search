@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 
 /// Настройки CLIP из конфига.
 #[derive(Debug, Clone)]
@@ -21,9 +21,14 @@ impl ClipConfig {
     /// Собрать из конфига; пути по умолчанию — каталог экспорта спайка 4.
     pub fn from_config(cfg: &Config) -> Self {
         let base = super::default_onnx_dir();
-        let enabled = dig(cfg, "index.clip")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        // `index.clip` — общая секция: сначала типизированный вид (дефолт `true`
+        // как в `IndexConfig`), при ошибке разбора конфига — прежний `dig`-фолбэк.
+        let enabled = match TypedConfig::from_value(cfg) {
+            Ok(t) => t.index().clip,
+            Err(_) => dig(cfg, "index.clip")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+        };
         let vision_model = path_or(
             cfg,
             "index.clip_vision_model",

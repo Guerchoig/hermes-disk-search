@@ -14,7 +14,7 @@ pub mod snippet;
 
 use std::collections::HashMap;
 
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 use hds_index::{vector_blob, Embedder, Lemmatizer};
 use rusqlite::Connection;
 
@@ -70,7 +70,23 @@ struct Rrf {
 }
 
 impl Rrf {
-    fn from_config(cfg: &Config) -> Rrf {
+    /// Параметры RRF из конфига.
+    ///
+    /// Источник — секция `search:` типизированного вида (шаг 6, парсеры доменов);
+    /// при ошибке его разбора — прежние `dig`-фолбэки, поэтому `cfg` нужен.
+    fn from_config(cfg: &Config, typed: Option<&TypedConfig>) -> Rrf {
+        if let Some(t) = typed {
+            let s = t.search();
+            return Rrf {
+                vec_k: s.vec_k,
+                fts_k: s.fts_k,
+                rrf_k: s.rrf_k,
+                fts_w: s.fts_weight,
+                vec_w: s.vec_weight,
+                clip_w: s.clip_weight,
+                snippet_chars: s.snippet_chars,
+            };
+        }
         Rrf {
             vec_k: dig(cfg, "search.vec_k")
                 .and_then(|v| v.as_i64())
@@ -137,7 +153,8 @@ pub fn search(
     projects: Option<&[String]>,
     limit: usize,
 ) -> Vec<SearchResult> {
-    let rrf = Rrf::from_config(cfg);
+    let typed = TypedConfig::from_value(cfg).ok();
+    let rrf = Rrf::from_config(cfg, typed.as_ref());
     let mut scores = Scores::new();
 
     // FTS-ветка
@@ -177,9 +194,12 @@ pub fn search(
     let clip_wanted = kinds
         .map(|ks| ks.is_empty() || ks.iter().any(|k| k == "image"))
         .unwrap_or(true);
-    let clip_on = dig(cfg, "index.clip")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+    let clip_on = match typed.as_ref() {
+        Some(t) => t.index().clip,
+        None => dig(cfg, "index.clip")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+    };
     if clip_wanted && clip_on {
         if let Some(clip) = hds_clip::shared(cfg) {
             if let Ok(qv) = clip.embed_text(query) {

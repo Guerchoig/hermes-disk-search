@@ -12,7 +12,7 @@ use serde_yaml::Value;
 
 use super::schema::{
     AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, McpHttpConfig,
-    SearchConfig, UiConfig,
+    RerankConfig, SearchConfig, UiConfig,
 };
 use super::Profile;
 
@@ -36,6 +36,8 @@ pub struct ServerConfig {
     pub ui: UiConfig,
     /// `mcp_http:` — общий MCP-сервер disk-search.
     pub mcp_http: McpHttpConfig,
+    /// `rerank:` — реранкер `ask_my_files` (домен `hds-search`).
+    pub rerank: RerankConfig,
     /// `access:` — **только server**: пользователи и токены (M1).
     pub access: AccessConfig,
     /// `agent:` — анонимная зона. Сама зона — desktop-функциональность, но ключ

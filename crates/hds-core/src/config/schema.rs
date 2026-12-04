@@ -148,7 +148,14 @@ impl DbConfig {
 }
 
 /// Секция `chat:` — чат-роль (локальный `llm-host` или внешний API, M5).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+///
+/// Ключи бюджетов ответа (`model`, `temperature`, `max_tokens`, `rag_max_tokens`,
+/// `thinking`, `timeout`) разбирает домен поиска (`hds-search::rag`); они описаны
+/// здесь, чтобы у домена был **один** разбор вместо `dig` по месту. Умолчания
+/// хранятся как `Option`: исторические фолбэки у потребителей разные
+/// (`chat.model` — `qwen3.5-9b` в RAG и `?` в диагностике), и типизированный вид
+/// не должен их «уравнивать».
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ChatConfig {
     /// `chat.provider`: `local` | `remote`; неизвестное → `local` (см. [`ChatConfig::provider`]).
@@ -159,6 +166,18 @@ pub struct ChatConfig {
     pub max_context_chars: i64,
     /// `chat.api_key` — Bearer внешнего API. Секрет: в логи и отчёты не печатать.
     pub api_key: Option<String>,
+    /// `chat.model` — имя модели в теле запроса; `None` — умолчание потребителя.
+    pub model: Option<String>,
+    /// `chat.temperature` — температура ответа (`None` — 0.2, фолбэк RAG).
+    pub temperature: Option<f64>,
+    /// `chat.max_tokens` — потолок вывода роли chat (длинные ответы агентам).
+    pub max_tokens: Option<i64>,
+    /// `chat.rag_max_tokens` — бюджет ответа RAG; сильнее `chat.max_tokens`.
+    pub rag_max_tokens: Option<i64>,
+    /// `chat.thinking`: `off` → шаблонно выключить размышления (`None` — `off`).
+    pub thinking: Option<String>,
+    /// `chat.timeout`, с — таймаут RAG-запроса (`None` — 240).
+    pub timeout: Option<i64>,
 }
 
 impl Default for ChatConfig {
@@ -168,6 +187,12 @@ impl Default for ChatConfig {
             base_url: "http://127.0.0.1:8010/v1".to_string(),
             max_context_chars: 14_000,
             api_key: None,
+            model: None,
+            temperature: None,
+            max_tokens: None,
+            rag_max_tokens: None,
+            thinking: None,
+            timeout: None,
         }
     }
 }
@@ -180,6 +205,77 @@ impl ChatConfig {
         } else {
             "local"
         }
+    }
+
+    /// Бюджет ответа RAG: `chat.rag_max_tokens`, иначе `chat.max_tokens`, иначе 600.
+    ///
+    /// Ровно как прежний фолбэк `hds-search::rag::chat_payload`.
+    pub fn rag_max_tokens(&self) -> i64 {
+        self.rag_max_tokens.or(self.max_tokens).unwrap_or(600)
+    }
+
+    /// `chat.model` с умолчанием потребителя (`None` — ключа нет).
+    pub fn model_or<'a>(&'a self, default: &'a str) -> &'a str {
+        self.model.as_deref().unwrap_or(default)
+    }
+
+    /// `chat.temperature` (дефолт 0.2 — как фолбэк RAG).
+    pub fn temperature(&self) -> f64 {
+        self.temperature.unwrap_or(0.2)
+    }
+
+    /// `chat.thinking` (дефолт `off`).
+    pub fn thinking(&self) -> &str {
+        self.thinking.as_deref().unwrap_or("off")
+    }
+
+    /// `chat.timeout`, с; не меньше 1 (дефолт 240 — фолбэк RAG).
+    pub fn timeout_secs(&self) -> u64 {
+        self.timeout.unwrap_or(240).max(1) as u64
+    }
+}
+
+/// Секция `rerank:` — клиент реранкера `ask_my_files` (роль rerank, `/v1/rerank`).
+///
+/// По умолчанию выключен (`enabled: false`); при недоступности или превышении
+/// `max_latency` — деградация без падения (порядок поиска сохраняется).
+/// Дефолты — прежние фолбэки `dig` из `hds-search::{rerank,rag}` и диагностики.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RerankConfig {
+    /// `rerank.enabled` — включён ли реранк (дефолт `false`).
+    pub enabled: bool,
+    /// `rerank.url` — базовый адрес роли (`http://localhost:8012/v1`).
+    pub url: String,
+    /// `rerank.model` — имя модели в теле `/v1/rerank`.
+    pub model: String,
+    /// `rerank.timeout` — таймаут запроса, с (дефолт 30).
+    pub timeout: i64,
+    /// `rerank.max_latency` — предел латентности, с; выше — авто-отключение (15).
+    pub max_latency: f64,
+}
+
+impl Default for RerankConfig {
+    fn default() -> Self {
+        RerankConfig {
+            enabled: false,
+            url: "http://localhost:8012/v1".to_string(),
+            model: "bge-reranker-v2-m3".to_string(),
+            timeout: 30,
+            max_latency: 15.0,
+        }
+    }
+}
+
+impl RerankConfig {
+    /// Базовый адрес без хвостового `/` (как прежний `.trim_end_matches('/')`).
+    pub fn base_url(&self) -> &str {
+        self.url.trim_end_matches('/')
+    }
+
+    /// Таймаут запроса, с; не меньше 1 (как прежний `.max(1)`).
+    pub fn timeout_secs(&self) -> u64 {
+        self.timeout.max(1) as u64
     }
 }
 

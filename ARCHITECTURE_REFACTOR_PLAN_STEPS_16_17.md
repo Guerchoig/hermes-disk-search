@@ -544,6 +544,29 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 * ключ принадлежит своему домену (`transcribe.*`, `anonymize.*`, `llm_server.*`,
   `gpu.*`) — разбирается в `hds-transcribe`/`hds-anonymize`/`hds-llama`.
 
+> **Выполнено (парсеры доменов, этап 1 — домен поиска).** `hds-search`
+> (`Rrf`, `rag::chat_payload`, `rerank`), `hds-clip` (`index.clip`) и
+> `hds-index::embed` (`embedding.*`) читают конфиг из `TypedConfig`, а `dig`
+> остался **только фолбэком** на случай ошибки разбора — поведение на битом
+> конфиге прежнее (установленный в шаге 6 шаблон).
+> * В `schema.rs` добавлены секция `RerankConfig` (`enabled`/`url`/`model`/
+>   `timeout`/`max_latency`) и бюджетные ключи `ChatConfig` (`model`,
+>   `temperature`, `max_tokens`, `rag_max_tokens`, `thinking`, `timeout`).
+>   Бюджеты — `Option`: исторические фолбэки у потребителей **разные**
+>   (`chat.model` — `qwen3.5-9b` в RAG и `?` в диагностике), и типизированный
+>   вид их не уравнивает (`ChatConfig::model_or`).
+> * Паритет с `dig` закреплён на **реальном** `config.example.yaml` (desktop-
+>   половина до `# === SERVER ONLY ===`): `typed_search_rerank_chat_match_dig_on_example`,
+>   `typed_rerank_and_chat_match_dig_on_example`; плюс дефолты на пустом конфиге
+>   (`typed_domain_defaults_match_legacy_fallbacks`) и приоритет
+>   `rag_max_tokens` над `max_tokens` (`typed_rag_budget_prefers_rag_max_tokens`).
+> * Стоимость одного разбора — 3,3 мкс (debug, замер на шаблоне), т.е. на пути
+>   запроса (`search`/`ask`) незаметна.
+> * **Осталось (этапы 2–3):** `hds-index` (`pipeline`, `watch`, `transcribe`,
+>   `autotranscribe`, `diag/*`), `hds-core` (`audit`, `cline`, `net`, `queue`,
+>   `ratelimit`, `access`, `tools` и хелперы `config/mod.rs`) и `hds-clip`
+>   (`index.clip_vision_model`/`clip_text_model`/`clip_tokenizer`).
+
 ### 6.5 Порядок
 
 1. `hds-core`: `McpHttpConfig`, `max_file_mb`, аксессоры `TypedConfig` + тесты

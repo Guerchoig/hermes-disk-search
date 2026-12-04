@@ -2,7 +2,7 @@
 //! (`chat.base_url`, `/chat/completions`). Чат-роль — только генератор (инструменты
 //! не передаются); thinking выключается шаблонно (`chat_template_kwargs.enable_thinking`).
 
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 use hds_core::http;
 use hds_index::{Embedder, Lemmatizer};
 use rusqlite::Connection;
@@ -102,23 +102,52 @@ pub fn build_context(results: &[SearchResult], max_chars: usize) -> (String, usi
 }
 
 /// Тело `/chat/completions` (порт `_chat_payload`): thinking=off → шаблонно выключить.
-fn chat_payload(cfg: &Config, messages: serde_json::Value) -> serde_json::Value {
-    // Бюджет ответа RAG отделён от общего `chat.max_tokens`: последний стал потолком
-    // вывода роли chat для АГЕНТОВ (Cline и др.), которым нужны длинные ответы, а
-    // RAG-ответ намеренно короткий — его ждёт MCP-клиент (таймаут 300 с).
-    let max_tokens = dig(cfg, "chat.rag_max_tokens")
-        .or_else(|| dig(cfg, "chat.max_tokens"))
-        .and_then(|v| v.as_i64())
-        .unwrap_or(600);
+///
+/// `chat.*` — своя секция: значения берутся из типизированного вида (шаг 6,
+/// парсеры доменов), а при ошибке его разбора — прежние `dig`-фолбэки.
+fn chat_payload(
+    cfg: &Config,
+    typed: Option<&TypedConfig>,
+    messages: serde_json::Value,
+) -> serde_json::Value {
+    let (max_tokens, model, temperature, thinking) = match typed {
+        Some(t) => {
+            let c = t.chat();
+            (
+                c.rag_max_tokens(),
+                c.model_or("qwen3.5-9b").to_string(),
+                c.temperature(),
+                c.thinking().to_string(),
+            )
+        }
+        None => (
+            // Бюджет ответа RAG отделён от общего `chat.max_tokens`: последний стал
+            // потолком вывода роли chat для АГЕНТОВ (Cline и др.), которым нужны
+            // длинные ответы, а RAG-ответ намеренно короткий — его ждёт MCP-клиент
+            // (таймаут 300 с).
+            dig(cfg, "chat.rag_max_tokens")
+                .or_else(|| dig(cfg, "chat.max_tokens"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(600),
+            dig(cfg, "chat.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("qwen3.5-9b")
+                .to_string(),
+            dig(cfg, "chat.temperature")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.2),
+            dig(cfg, "chat.thinking")
+                .and_then(|v| v.as_str())
+                .unwrap_or("off")
+                .to_string(),
+        ),
+    };
     let mut payload = json!({
-        "model": dig(cfg, "chat.model").and_then(|v| v.as_str()).unwrap_or("qwen3.5-9b"),
-        "temperature": dig(cfg, "chat.temperature").and_then(|v| v.as_f64()).unwrap_or(0.2),
+        "model": model,
+        "temperature": temperature,
         "max_tokens": max_tokens,
         "messages": messages,
     });
-    let thinking = dig(cfg, "chat.thinking")
-        .and_then(|v| v.as_str())
-        .unwrap_or("off");
     if thinking.trim().to_lowercase() == "off" {
         payload["chat_template_kwargs"] = json!({ "enable_thinking": false });
     }
@@ -135,9 +164,13 @@ pub fn ask(
     projects: Option<&[String]>,
     limit: usize,
 ) -> Answer {
-    let rerank_on = dig(cfg, "rerank.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let typed = TypedConfig::from_value(cfg).ok();
+    let rerank_on = match typed.as_ref() {
+        Some(t) => t.rerank().enabled,
+        None => dig(cfg, "rerank.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    };
     let pool = if rerank_on { 20 } else { limit };
     let mut results = search(conn, emb, lem, cfg, question, None, projects, pool);
     if results.is_empty() {
@@ -151,9 +184,12 @@ pub fn ask(
             results = r;
         }
     }
-    let max_chars = dig(cfg, "chat.max_context_chars")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(14000) as usize;
+    let max_chars = match typed.as_ref() {
+        Some(t) => t.chat().max_context_chars as usize,
+        None => dig(cfg, "chat.max_context_chars")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(14000) as usize,
+    };
     let (context, n_used) = build_context(&results, max_chars);
     let messages = json!([
         { "role": "system", "content": SYSTEM_PROMPT },
@@ -161,17 +197,22 @@ pub fn ask(
             "Вопрос пользователя: {question}\n\nФрагменты из локальных файлов:\n\n{context}"
         ) },
     ]);
-    let payload = chat_payload(cfg, messages.clone());
-    let base = dig(cfg, "chat.base_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://127.0.0.1:8010/v1")
-        .trim_end_matches('/');
-    let timeout = std::time::Duration::from_secs(
-        dig(cfg, "chat.timeout")
+    let payload = chat_payload(cfg, typed.as_ref(), messages.clone());
+    let base = match typed.as_ref() {
+        Some(t) => t.chat().base_url.trim_end_matches('/').to_string(),
+        None => dig(cfg, "chat.base_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("http://127.0.0.1:8010/v1")
+            .trim_end_matches('/')
+            .to_string(),
+    };
+    let timeout = std::time::Duration::from_secs(match typed.as_ref() {
+        Some(t) => t.chat().timeout_secs(),
+        None => dig(cfg, "chat.timeout")
             .and_then(|v| v.as_i64())
             .unwrap_or(240)
             .max(1) as u64,
-    );
+    });
     // M5 T2 (§3.2): внешний API (`chat.provider: remote`) — Bearer-ключ
     // `chat.api_key` на каждый запрос (`-`/пусто — без заголовка). Для local
     // ключа обычно нет — заголовок не отправляется, поведение прежнее.

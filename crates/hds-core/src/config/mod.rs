@@ -32,7 +32,7 @@ pub mod server;
 pub use desktop::DesktopConfig;
 pub use schema::{
     unknown_top_level, AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig,
-    IndexConfig, McpHttpConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
+    IndexConfig, McpHttpConfig, RerankConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
 };
 pub use server::ServerConfig;
 
@@ -391,6 +391,14 @@ impl TypedConfig {
         }
     }
 
+    /// Секция `rerank:` (общая для обоих профилей).
+    pub fn rerank(&self) -> &RerankConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.rerank,
+            TypedConfig::Server(c) => &c.rerank,
+        }
+    }
+
     /// Секция `ui:` (общая для обоих профилей).
     pub fn ui(&self) -> &UiConfig {
         match self {
@@ -699,6 +707,129 @@ mod typed_tests {
         assert!(s.access().map(|a| a.enabled).unwrap_or(false));
     }
 
+    /// Шаг 6 (парсеры доменов): `search.*`, `rerank.*`, бюджеты `chat.*`,
+    /// `index.clip` и `embedding.*` типизированного вида совпадают с прежними
+    /// `dig`-фолбэками на **реальном** шаблоне `config.example.yaml`.
+    ///
+    /// Шаблон — не один YAML-документ: в нём два профиля под маркерами
+    /// (`hds config init` их рендерит). Тест берёт desktop-половину — до
+    /// `# === SERVER ONLY ===`; плейсхолдеры `${…}` живут только в серверной.
+    #[test]
+    fn typed_search_rerank_chat_match_dig_on_example() {
+        let tpl = include_str!("../../../../config.example.yaml");
+        let desktop = tpl
+            .split("# === SERVER ONLY ===")
+            .next()
+            .expect("desktop half");
+        let cfg: Config = serde_yaml::from_str(desktop).expect("desktop-половина шаблона");
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+
+        let dig_i = |k: &str, d: i64| dig(&cfg, k).and_then(|v| v.as_i64()).unwrap_or(d);
+        let dig_f = |k: &str, d: f64| dig(&cfg, k).and_then(|v| v.as_f64()).unwrap_or(d);
+
+        // `search.*` — RRF и сниппеты (домен `hds-search::Rrf`).
+        let s = t.search();
+        assert_eq!(s.vec_k as i64, dig_i("search.vec_k", 40));
+        assert_eq!(s.fts_k as i64, dig_i("search.fts_k", 40));
+        assert_eq!(s.rrf_k, dig_i("search.rrf_k", 60));
+        assert_eq!(s.fts_weight, dig_f("search.fts_weight", 1.0));
+        assert_eq!(s.vec_weight, dig_f("search.vec_weight", 1.0));
+        assert_eq!(s.clip_weight, dig_f("search.clip_weight", 1.0));
+        assert_eq!(s.snippet_chars as i64, dig_i("search.snippet_chars", 500));
+
+        // `index.clip` / `embedding.*` (домены `hds-clip`, `hds-index::embed`).
+        assert_eq!(
+            t.index().clip,
+            dig(&cfg, "index.clip")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+        );
+        let e = t.embedding();
+        assert_eq!(
+            e.base_url,
+            dig(&cfg, "embedding.base_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://127.0.0.1:8011/v1")
+        );
+        assert_eq!(
+            e.model,
+            dig(&cfg, "embedding.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("text-embedding-bge-m3")
+        );
+        assert_eq!(e.batch_size, dig_i("embedding.batch_size", 64));
+    }
+
+    /// Шаг 6 (продолжение): `rerank.*` и бюджеты `chat.*` — тот же паритет с
+    /// `dig` на реальном шаблоне (дефолты — `RerankConfig`/`ChatConfig`).
+    #[test]
+    fn typed_rerank_and_chat_match_dig_on_example() {
+        let tpl = include_str!("../../../../config.example.yaml");
+        let desktop = tpl
+            .split("# === SERVER ONLY ===")
+            .next()
+            .expect("desktop half");
+        let cfg: Config = serde_yaml::from_str(desktop).expect("desktop-половина шаблона");
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+        let dig_i = |k: &str, d: i64| dig(&cfg, k).and_then(|v| v.as_i64()).unwrap_or(d);
+        let dig_f = |k: &str, d: f64| dig(&cfg, k).and_then(|v| v.as_f64()).unwrap_or(d);
+
+        // `rerank.*` — реранкер `ask_my_files`.
+        let r = t.rerank();
+        assert_eq!(
+            r.enabled,
+            dig(&cfg, "rerank.enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        );
+        assert_eq!(
+            r.base_url(),
+            dig(&cfg, "rerank.url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://localhost:8012/v1")
+                .trim_end_matches('/')
+        );
+        assert_eq!(
+            r.model,
+            dig(&cfg, "rerank.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bge-reranker-v2-m3")
+        );
+        assert_eq!(r.timeout, dig_i("rerank.timeout", 30));
+        assert_eq!(r.max_latency, dig_f("rerank.max_latency", 15.0));
+
+        // `chat.*` — бюджеты ответа RAG (`hds-search::rag`).
+        let c = t.chat();
+        assert_eq!(
+            c.base_url,
+            dig(&cfg, "chat.base_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://127.0.0.1:8010/v1")
+        );
+        assert_eq!(c.max_context_chars, dig_i("chat.max_context_chars", 14_000));
+        assert_eq!(
+            c.model_or("qwen3.5-9b"),
+            dig(&cfg, "chat.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("qwen3.5-9b")
+        );
+        assert_eq!(c.temperature(), dig_f("chat.temperature", 0.2));
+        assert_eq!(
+            c.thinking(),
+            dig(&cfg, "chat.thinking")
+                .and_then(|v| v.as_str())
+                .unwrap_or("off")
+        );
+        assert_eq!(c.timeout_secs(), dig_i("chat.timeout", 240).max(1) as u64);
+        assert_eq!(
+            c.rag_max_tokens(),
+            dig(&cfg, "chat.rag_max_tokens")
+                .or_else(|| dig(&cfg, "chat.max_tokens"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(600)
+        );
+    }
+
     /// `index.roots` в обеих формах: разбор паритетен `roots::roots_from_cfg`.
     #[test]
     fn typed_roots_parse_both_forms_and_match_legacy() {
@@ -719,6 +850,48 @@ mod typed_tests {
             assert_eq!(l.path, e.path());
         }
         assert_eq!(legacy[1].project, "Sales", "явный проект доезжает как есть");
+    }
+
+    /// Дефолты доменных секций на пустом конфиге — исторические `dig`-фолбэки
+    /// (`search`/`rerank`/бюджеты `chat`), которые раньше стояли по месту.
+    #[test]
+    fn typed_domain_defaults_match_legacy_fallbacks() {
+        let empty = yaml("{}");
+        let t = TypedConfig::from_value(&empty).expect("typed");
+
+        let r = t.rerank();
+        assert!(!r.enabled, "реранк по умолчанию выключен");
+        assert_eq!(r.base_url(), "http://localhost:8012/v1");
+        assert_eq!(r.model, "bge-reranker-v2-m3");
+        assert_eq!(r.timeout_secs(), 30);
+        assert_eq!(r.max_latency, 15.0);
+
+        let c = t.chat();
+        assert_eq!(c.model_or("qwen3.5-9b"), "qwen3.5-9b");
+        assert_eq!(c.model_or("?"), "?", "умолчание задаёт потребитель");
+        assert_eq!(c.temperature(), 0.2);
+        assert_eq!(c.thinking(), "off");
+        assert_eq!(c.timeout_secs(), 240);
+        assert_eq!(c.rag_max_tokens(), 600, "фолбэк, когда оба ключа пусты");
+
+        let s = t.search();
+        assert_eq!(
+            (s.vec_k, s.fts_k, s.rrf_k, s.snippet_chars),
+            (40, 40, 60, 500)
+        );
+        assert_eq!((s.fts_weight, s.vec_weight, s.clip_weight), (1.0, 1.0, 1.0));
+    }
+
+    /// `chat.rag_max_tokens` сильнее `chat.max_tokens` — как прежняя цепочка
+    /// `dig(…rag_max_tokens).or_else(dig(…max_tokens))`.
+    #[test]
+    fn typed_rag_budget_prefers_rag_max_tokens() {
+        let t = TypedConfig::from_value(&yaml("chat:\n  max_tokens: 4096\n")).expect("typed");
+        assert_eq!(t.chat().rag_max_tokens(), 4096, "только общий потолок");
+
+        let both = yaml("chat:\n  max_tokens: 4096\n  rag_max_tokens: 800\n");
+        let t = TypedConfig::from_value(&both).expect("typed");
+        assert_eq!(t.chat().rag_max_tokens(), 800, "RAG-бюджет сильнее");
     }
 
     /// `agent` — только desktop; в server-конфиге секция не ломает разбор.

@@ -13,7 +13,7 @@ use serde_yaml::Value;
 
 use super::schema::{
     AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, McpHttpConfig,
-    SearchConfig, UiConfig,
+    RerankConfig, SearchConfig, UiConfig,
 };
 use super::Profile;
 
@@ -37,6 +37,8 @@ pub struct DesktopConfig {
     pub ui: UiConfig,
     /// `mcp_http:` — общий MCP-сервер disk-search.
     pub mcp_http: McpHttpConfig,
+    /// `rerank:` — реранкер `ask_my_files` (домен `hds-search`).
+    pub rerank: RerankConfig,
     /// `access:` — гейт доступа. Секция есть и в desktop-профиле: включение гейта
     /// решает только `access.enabled` (`PLAN_SERVER_MULTILUSER.md`), профиль — нет.
     pub access: Option<AccessConfig>,

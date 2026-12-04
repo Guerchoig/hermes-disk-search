@@ -13,7 +13,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hds_core::config::Config;
+use hds_core::config::{Config, TypedConfig};
 use hds_core::error::{CoreError, Result};
 use hds_core::http;
 
@@ -47,19 +47,31 @@ impl Embedder {
     }
 
     /// Порт `make_embedder(cfg)`: `embedding.base_url/model/batch_size`.
+    ///
+    /// Секция общая, поэтому берётся из типизированного вида ([`TypedConfig`]);
+    /// при ошибке разбора конфига — прежние `dig`-фолбэки (поведение не меняется).
     pub fn from_config(cfg: &Config) -> Self {
-        let base = dig(cfg, "embedding.base_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("http://127.0.0.1:8011/v1");
-        let model = dig(cfg, "embedding.model")
-            .and_then(|v| v.as_str())
-            .unwrap_or("text-embedding-bge-m3");
-        let batch = dig(cfg, "embedding.batch_size")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(DEFAULT_BATCH as i64) as usize;
+        let (base, model, batch) = match TypedConfig::from_value(cfg) {
+            Ok(t) => {
+                let e = t.embedding();
+                (e.base_url.clone(), e.model.clone(), e.batch_size as usize)
+            }
+            Err(_) => {
+                let base = dig(cfg, "embedding.base_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("http://127.0.0.1:8011/v1");
+                let model = dig(cfg, "embedding.model")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("text-embedding-bge-m3");
+                let batch = dig(cfg, "embedding.batch_size")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(DEFAULT_BATCH as i64) as usize;
+                (base.to_string(), model.to_string(), batch)
+            }
+        };
         Embedder::new(
-            base,
-            model,
+            &base,
+            &model,
             batch,
             Duration::from_secs(DEFAULT_TIMEOUT_SECS),
         )

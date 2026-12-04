@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use hds_core::config::{dig, Config};
+use hds_core::config::{dig, Config, TypedConfig};
 use hds_core::http;
 use serde_json::json;
 
@@ -25,23 +25,45 @@ pub fn rerank_results(
     if DISABLED.load(Ordering::Relaxed) || results.is_empty() {
         return None;
     }
-    let base = dig(cfg, "rerank.url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://localhost:8012/v1")
-        .trim_end_matches('/');
-    let (host, port, prefix) = hds_index::embed::split_base(base).ok()?;
+    // `rerank.*` — своя секция: типизированный вид (шаг 6, парсеры доменов), а
+    // при ошибке его разбора — прежние `dig`-фолбэки.
+    let (base, model, timeout, max_lat) = match TypedConfig::from_value(cfg).ok().as_ref() {
+        Some(t) => {
+            let r = t.rerank();
+            (
+                r.base_url().to_string(),
+                r.model.clone(),
+                r.timeout_secs(),
+                r.max_latency,
+            )
+        }
+        None => (
+            dig(cfg, "rerank.url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://localhost:8012/v1")
+                .trim_end_matches('/')
+                .to_string(),
+            dig(cfg, "rerank.model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bge-reranker-v2-m3")
+                .to_string(),
+            dig(cfg, "rerank.timeout")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(30)
+                .max(1) as u64,
+            dig(cfg, "rerank.max_latency")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(15.0),
+        ),
+    };
+    let (host, port, prefix) = hds_index::embed::split_base(&base).ok()?;
     let path = format!("{prefix}/rerank");
     let payload = json!({
-        "model": dig(cfg, "rerank.model").and_then(|v| v.as_str()).unwrap_or("bge-reranker-v2-m3"),
+        "model": model,
         "query": query,
         "documents": results.iter().map(|r| r.text.clone()).collect::<Vec<_>>(),
     });
-    let timeout = std::time::Duration::from_secs(
-        dig(cfg, "rerank.timeout")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(30)
-            .max(1) as u64,
-    );
+    let timeout = std::time::Duration::from_secs(timeout);
     let t0 = Instant::now();
     let resp = match http::request(
         &host,
@@ -69,9 +91,6 @@ pub fn rerank_results(
         }
     };
     let elapsed = t0.elapsed().as_secs_f64();
-    let max_lat = dig(cfg, "rerank.max_latency")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(15.0);
     if elapsed > max_lat {
         DISABLED.store(true, Ordering::Relaxed);
         eprintln!(
