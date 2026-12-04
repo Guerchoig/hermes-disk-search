@@ -1,4 +1,4 @@
-﻿# Карта проекта hermes-disk-search
+# Карта проекта hermes-disk-search
 
 > **Что это.** Описание устройства репозитория по фактам из кода: дерево файлов и модулей,
 > публичные интерфейсы (типы, реэкспорты, схемы БД, контракты API) и граф зависимостей
@@ -29,10 +29,10 @@
 | Языки | Rust (ядро, CLI, UI, MCP, движок), Python (sidecar-воркеры), TypeScript (воркер агента), PowerShell (установка/обслуживание) |
 | Крейтов Rust | 15 (`crates/*`), из них библиотечных 14 + `hds-cli` (бинарь) |
 | Файлов в git | 907: `.rs` 310, `.py` 131, скриптов 55, `.md` 195 |
-| Портативные рантаймы вне git | 154 963 файлов, ~78,3 ГиБ: Node 24.18 + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,5 ГБ, модели 989 МБ, `target/` 61 ГБ (§1.4) |
+| Портативные рантаймы вне git | 166 818 файлов, ~85,4 ГиБ: Node 24.18 + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,5 ГБ, модели 989 МБ, `target/` 68 ГБ (§1.4) |
 | Бинари | `hds.exe` (`hds-cli`), `hds_mcp.exe`, `llm_host.exe` (`hds-llama`) |
 | Циклов в модульном графе | **0**: цикл `hds-mcp::server ↔ hds-mcp::schema` закрыт — `Scope` вынесен в `crates/hds-mcp/src/scope.rs` |
-| God-object кандидаты (топ-5, §4.3) | `hds-core::config` (1335 LOC), `hds-llama::host` (1144), `hds-agent::mirror` (1952), `hds-agent::registry_db` (887), `hds-app::agent_session` (1869) |
+| God-object кандидаты (топ-5, §4.3) | `hds-core::config` (1335 LOC), `hds-llama::host` (1144), `hds-agent::mirror` (1952), `hds-agent::registry_db` (887), `hds-app::agent_session` (1917) |
 | Состояние | `index.db`, `data/anonymize.db`, `data/agent/registry/<P>.db`, `data/access.yaml`, `data/agent/{projects,secrets}.json` |
 
 ---
@@ -99,10 +99,10 @@ sidecar-воркеров, скачанные модели, состояние (d
 | `data` | 15 | 0.1 | Runtime state: label DB, logs, auto-transcribe artifacts, bench DB |
 | `dist` | 0 | 0 | Staged release trees and archives built by installers |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts |
-| `tools\parity\out` | 4574 | 5126.2 | Bench outputs and vendored portable Python for sidecar checks |
-| `target` | 74000 | 62559.9 | Cargo build artifacts (debug + release binaries) |
+| `tools\parity\out` | 4619 | 5126.3 | Bench outputs and vendored portable Python for sidecar checks |
+| `target` | 85808 | 69787.8 | Cargo build artifacts (debug + release binaries) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
-| **total** | **154965** | **80192.1** | these directories are outside git |
+| **total** | **166818** | **87420.1** | these directories are outside git |
 
 #### 1.4.2 `sidecar\node` - portable Node.js
 
@@ -233,8 +233,8 @@ torch_index=https://download.pytorch.org/whl/cu128
 
 | Directory | Files | Size, MB | What |
 |---|---|---|---|
-| `target` | 74000 | 62559.9 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
-| `tools\parity\out` | 4574 | 5126.2 | Bench outputs, vendored portable Python for sidecar checks, spike sandboxes |
+| `target` | 85808 | 69787.8 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
+| `tools\parity\out` | 4619 | 5126.3 | Bench outputs, vendored portable Python for sidecar checks, spike sandboxes |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts (logs, downloads) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
 | `assets` | 4 | 0.1 | Icons used by shortcuts and the UI |
@@ -330,14 +330,14 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-anonymize\tests\client.rs` | 305 | 0 | Тест клиента на mock-воркере (stdlib-only) — изолирует транспорт, типизацию ответов и пропуск progress-нотификаций от реального Python. |
 | `crates\hds-anonymize\tests\settings.rs` | 247 | 0 | Настройки `anonymize.*` → аргументы воркера (§2.6): дефолты, notices, абсолютные пути, профиль. |
 
-### crates/hds-app - 8335 lines, 13 files
+### crates/hds-app - 8383 lines, 13 files
 
 `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1).
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
 | `crates\hds-app\src\agent_service.rs` | 2492 | 41 | Вкладка «Агент» (A5.1): проекты, состояние зеркала и файлы реестра. |
-| `crates\hds-app\src\agent_session.rs` | 1869 | 52 | Состояние вкладки «Агент» (A5.2): реплика, предпросмотр, сессии и кольцевой буфер событий. |
+| `crates\hds-app\src\agent_session.rs` | 1917 | 52 | Состояние вкладки «Агент» (A5.2): реплика, предпросмотр, сессии и кольцевой буфер событий. |
 | `crates\hds-app\src\config_edit.rs` | 630 | 7 | Редактирование `config.yaml` из UI с сохранением комментариев — порт `hds/ui_server.py::_set_roots`/`_set_exclude_paths` (строчный редактор, без regex: |
 | `crates\hds-app\src\context.rs` | 315 | 13 | Единый контекст приложения: конфиг, БД, эмбеддинги и sidecar-воркер. |
 | `crates\hds-app\src\domain.rs` | 27 | 7 | Тонкий фасад доменных точек, которые нужны интерфейсам (шаг 16b плана). |
@@ -350,7 +350,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-app\src\sidecar_pool.rs` | 501 | 16 | Пул общих sidecar-воркеров: переиспользование Python-процесса между запросами. |
 | `crates\hds-app\src\transcribe_service.rs` | 928 | 13 | Задача «Транскрибация» (`PLAN_AUTO_TRANSCRIBE.md` §8): список файлов `out_dir`, чтение превью, детект меток спикеров, **подстановка имён** на месте (+`.bak`) и |
 
-### crates/hds-cli - 15443 lines, 49 files
+### crates/hds-cli - 15520 lines, 49 files
 
 `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7).
 
@@ -372,7 +372,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-cli\src\cmd\index.rs` | 85 | 2 | `hds index` — порт `hds/cli.py::cmd_index` (обёртка над `pipeline::run_index`). |
 | `crates\hds-cli\src\cmd\mcp.rs` | 22 | 1 | `hds mcp` — MCP-сервер (порт `python -m hds.mcp_server`). |
 | `crates\hds-cli\src\cmd\mcp_http.rs` | 446 | 1 | `hds mcp-http` — менеджер streamable-http MCP-сервера (порт `hds/mcp_http.py`): ОДИН инстанс на машину. `check | start | stop | status | restart | run`. |
-| `crates\hds-cli\src\cmd\mod.rs` | 31 | 27 | Подкоманды CLI. Каждая — тонкий порт соответствующей функции `hds/cli.py` (или `hds/dbops.py`/`hds/diag.py`); общие помощники — в [`crate::support`]. |
+| `crates\hds-cli\src\cmd\mod.rs` | 36 | 27 | Подкоманды CLI. Каждая — тонкий порт соответствующей функции `hds/cli.py` (или `hds/dbops.py`/`hds/diag.py`); общие помощники — в [`crate::support`]. |
 | `crates\hds-cli\src\cmd\reindex.rs` | 52 | 1 | `hds reindex <path>` — порт `hds/cli.py::cmd_reindex` (`pipeline::reindex_path`: файл или дерево, `force = !--no-force`). |
 | `crates\hds-cli\src\cmd\reindex_fts.rs` | 173 | 2 | `hds reindex-fts` — порт `hds/cli.py::cmd_reindex_fts`: перестроить `chunks_fts` из `chunks.text` (лемматизация через воркер, `busy_timeout=600000`) и поставить |
 | `crates\hds-cli\src\cmd\search.rs` | 151 | 3 | `hds search` — порт `hds/cli.py::cmd_search`: гибридный поиск (FTS+vec+CLIP). |
@@ -385,7 +385,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-cli\src\cmd\watch.rs` | 46 | 1 | `hds watch` — порт `hds/cli.py::cmd_watch`: наблюдатель ФС (B5, `run_watch`). |
 | `crates\hds-cli\src\cmd\whisper_check.rs` | 10 | 1 | Устаревшее имя `hds whisper-check` — алиас `transcribe-check` (P1). |
 | `crates\hds-cli\src\lib.rs` | 18 | 2 | `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7). |
-| `crates\hds-cli\src\main.rs` | 282 | 0 | `hds` — бинарь CLI ядра (задача B7). Свой разбор argv (`clap` недоступен offline). |
+| `crates\hds-cli\src\main.rs` | 354 | 0 | `hds` — бинарь CLI ядра (задача B7). Свой разбор argv (`clap` недоступен offline). |
 | `crates\hds-cli\src\support.rs` | 115 | 10 | Общие помощники CLI: конфиг/БД, адресация ролей фасада, резолвинг `shared:<role>`, поиск бинарей в `PATH`, формат даты. |
 | `crates\hds-cli\tests\agent_acceptance.rs` | 895 | 0 | A3.6 — приёмка A3 (e2e, mock-провайдер): агент читает образ через `office_read`, ищет через `disk-search` (живой `hds mcp --http`, маршрут |
 | `crates\hds-cli\tests\agent_init.rs` | 231 | 0 | `hds agent init` / `hds agent token` (TR-4.2, TR-4.3): сброс индекса и токен проекта. Индексация в тесте не запускается (`--no-index`) — проверяется |
@@ -722,7 +722,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `sidecar\hds_agent\src\rpc.ts` | 166 | NDJSON-канал §4.3 поверх stdio (зеркало crates/hds-agent/src/protocol.rs). |
 | `sidecar\hds_agent\src\session.ts` | 157 | Сессия агента поверх @cline/sdk (TR-3.2…TR-3.9). |
 | `sidecar\hds_agent\src\tools.ts` | 128 | Собственные инструменты воркера (TR-3.5, П-4): office_read / office_edit / office_create и ask_user. Выполнение — только через host_call: файлы Office |
-| `sidecar\hds_agent\src\worker.ts` | 266 | hds_agent worker — точка входа (dist/worker.mjs). |
+| `sidecar\hds_agent\src\worker.ts` | 274 | hds_agent worker — точка входа (dist/worker.mjs). |
 | `sidecar\hds_anonymize\__init__.py` | 8 | Sidecar-воркер анонимизации/деанонимизации документов (P1). |
 | `sidecar\hds_anonymize\file_parser.py` | 2082 | Парсеры файлов для извлечения текста |
 | `sidecar\hds_anonymize\gliner_engine.py` | 509 | GLiNER NER-движок — in-process NER без внешнего сервера. |
@@ -1849,7 +1849,7 @@ An edge = one module uses another. Unique edges: 242.
 | hds-llama::host (`crates\hds-llama\src\host\mod.rs`) | 1144 | 44 | 1 | 12 |
 | hds-agent::mirror (`crates\hds-agent\src\mirror\mod.rs`) | 1952 | 28 | 8 | 2 |
 | hds-agent::registry_db (`crates\hds-agent\src\registry_db.rs`) | 887 | 33 | 11 | 0 |
-| hds-app::agent_session (`crates\hds-app\src\agent_session.rs`) | 1869 | 52 | 1 | 0 |
+| hds-app::agent_session (`crates\hds-app\src\agent_session.rs`) | 1917 | 52 | 1 | 0 |
 | hds-llama::dispatch (`crates\hds-llama\src\dispatch.rs`) | 1178 | 41 | 4 | 4 |
 | hds-llama::facade (`crates\hds-llama\src\facade.rs`) | 1521 | 40 | 4 | 2 |
 | hds-llama::host::roles (`crates\hds-llama\src\host\roles.rs`) | 1440 | 26 | 2 | 12 |
