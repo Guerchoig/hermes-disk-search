@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hds_core::config::{dig, project_root, Config};
+use hds_core::config::{dig, project_root, Config, TypedConfig};
 use hds_core::error::Result;
 use hds_core::labels::split_labels;
 use hds_core::roots::{effective_roots as cfg_effective_roots, project_for_path};
@@ -96,14 +96,22 @@ pub fn index_filter(cfg: &Config) -> (Excludes, IndexLimits) {
             paths.push(p);
         }
     }
-    let limits = IndexLimits::new(
-        dig(cfg, "index.max_file_mb")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(200),
-        dig(cfg, "index.max_media_mb")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(2500),
-    );
+    // `index.max_*_mb` — общая секция: типизированный вид (шаг 6, парсеры доменов),
+    // при ошибке разбора конфига — прежние `dig`-фолбэки.
+    let limits = match TypedConfig::from_value(cfg) {
+        Ok(t) => {
+            let i = t.index();
+            IndexLimits::new(i.max_file_mb, i.max_media_mb)
+        }
+        Err(_) => IndexLimits::new(
+            dig(cfg, "index.max_file_mb")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(200),
+            dig(cfg, "index.max_media_mb")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(2500),
+        ),
+    };
     (Excludes::new(&dirs, &paths), limits)
 }
 
@@ -175,23 +183,32 @@ pub fn string_list(cfg: &Config, dotted: &str) -> Vec<String> {
 
 /// Размер чанка (`chunk.size`, по умолчанию 800).
 pub fn chunk_size(cfg: &Config) -> usize {
-    dig(cfg, "chunk.size")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(800) as usize
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.chunk().size as usize,
+        Err(_) => dig(cfg, "chunk.size")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(800) as usize,
+    }
 }
 
 /// Перекрытие (`chunk.overlap`, по умолчанию 120).
 pub fn chunk_overlap(cfg: &Config) -> i64 {
-    dig(cfg, "chunk.overlap")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(120)
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.chunk().overlap,
+        Err(_) => dig(cfg, "chunk.overlap")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(120),
+    }
 }
 
 /// Лимит чанков на файл (`index.max_chunks`, 0 = без лимита).
 pub fn max_chunks(cfg: &Config) -> usize {
-    dig(cfg, "index.max_chunks")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(3000) as usize
+    match TypedConfig::from_value(cfg) {
+        Ok(t) => t.index().max_chunks as usize,
+        Err(_) => dig(cfg, "index.max_chunks")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(3000) as usize,
+    }
 }
 
 /// Результат фазы извлечения.
@@ -515,10 +532,14 @@ pub fn clip_store(
     if kind != "image" || !status.starts_with("indexed") {
         return;
     }
-    if !dig(cfg, "index.clip")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-    {
+    // `index.clip` — общая секция: типизированный вид, при ошибке разбора — `dig`.
+    let clip_on = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.index().clip,
+        Err(_) => dig(cfg, "index.clip")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+    };
+    if !clip_on {
         return;
     }
     let Some(clip) = hds_clip::shared(cfg) else {
@@ -755,10 +776,14 @@ pub fn run_index(
 
     // R1.4 (PLAN_TRANSCRIBE_SERVICE): `index.transcribe` — устаревший ключ. ASR вынесена из
     // конвейера (медиа пропускается как `skipped_media`); предупреждаем, если ключ оставлен.
-    if dig(cfg, "index.transcribe")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
+    // Умолчание — `false` (как прежний `dig`-фолбэк); ключ-опция решает потребитель.
+    let legacy_transcribe = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.index().transcribe.unwrap_or(false),
+        Err(_) => dig(cfg, "index.transcribe")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    };
+    if legacy_transcribe {
         println!(
             "[warn] ключ `index.transcribe` устарел и не действует: ASR в индексации отключена, \
              медиа пропускается (skipped_media). Транскрибацию настраивайте в секции `auto_transcribe`."

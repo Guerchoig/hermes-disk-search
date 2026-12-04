@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hds_core::config::{self, dig, Config};
+use hds_core::config::{self, dig, Config, TypedConfig};
 use hds_core::error::{CoreError, Result};
 use hds_core::roots::roots_from_cfg;
 use hds_core::{db, http, EMB_CONTEXT};
@@ -20,11 +20,22 @@ use crate::Sidecar;
 
 use super::{Check, DIAG_WORKER_IDLE, PROBE_TIMEOUT};
 
+/// Типизированный вид конфига; `None` — разбор не удался (тогда `dig`-фолбэк).
+///
+/// Диагностика читает конфиг по разу на пункт, поэтому разбор (3,3 мкс) дешевле
+/// дублирования ключей и фолбэков по месту.
+fn typed(cfg: &Config) -> Option<TypedConfig> {
+    TypedConfig::from_value(cfg).ok()
+}
+
 /// `embedding.dim` (по умолчанию 1024).
 pub(super) fn dim_of(cfg: &Config) -> i64 {
-    dig(cfg, "embedding.dim")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(1024)
+    match typed(cfg) {
+        Some(t) => t.embedding().dim,
+        None => dig(cfg, "embedding.dim")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1024),
+    }
 }
 
 /// Поиск исполняемого файла в `PATH` (порт `shutil.which` для одного имени).
@@ -81,7 +92,14 @@ pub(super) fn standard_tesseract_paths() -> Vec<PathBuf> {
 
 /// Путь к `tesseract`: `index.ocr_tesseract_cmd` → `PATH` → стандартные каталоги.
 pub fn tesseract_exe(cfg: &Config) -> Option<PathBuf> {
-    if let Some(cmd) = dig(cfg, "index.ocr_tesseract_cmd").and_then(|v| v.as_str()) {
+    // `index.ocr_tesseract_cmd` — общая секция: типизированный вид, при ошибке — `dig`.
+    let configured = match typed(cfg) {
+        Some(t) => t.index().ocr_tesseract_cmd.clone(),
+        None => dig(cfg, "index.ocr_tesseract_cmd")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+    };
+    if let Some(cmd) = configured.as_deref() {
         let p = Path::new(cmd.trim());
         if !cmd.trim().is_empty() && p.is_file() {
             return Some(p.to_path_buf());
@@ -101,10 +119,14 @@ pub fn tesseract_ready(cfg: &Config) -> bool {
 
 /// Языки OCR из `index.ocr_lang` (`"rus+eng"` → `["rus", "eng"]`).
 pub fn ocr_langs(cfg: &Config) -> Vec<String> {
-    dig(cfg, "index.ocr_lang")
-        .and_then(|v| v.as_str())
-        .unwrap_or("rus+eng")
-        .split('+')
+    let raw = match typed(cfg) {
+        Some(t) => t.index().ocr_lang.clone(),
+        None => dig(cfg, "index.ocr_lang")
+            .and_then(|v| v.as_str())
+            .unwrap_or("rus+eng")
+            .to_string(),
+    };
+    raw.split('+')
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
@@ -114,7 +136,13 @@ pub fn ocr_langs(cfg: &Config) -> Vec<String> {
 /// → пользовательский (как `hds/extractors.py`).
 pub fn tessdata_dirs(cfg: &Config, tess: &Path) -> Vec<PathBuf> {
     let mut v = Vec::new();
-    if let Some(d) = dig(cfg, "index.ocr_tessdata").and_then(|x| x.as_str()) {
+    let configured = match typed(cfg) {
+        Some(t) => t.index().ocr_tessdata.clone(),
+        None => dig(cfg, "index.ocr_tessdata")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string()),
+    };
+    if let Some(d) = configured.as_deref() {
         if !d.trim().is_empty() {
             v.push(PathBuf::from(d.trim()));
         }
@@ -440,10 +468,15 @@ pub fn check_roots(cfg: &Config) -> Check {
 /// поднят со старым конфигом). Занятая/свободная VRAM — в пункте
 /// `gpu-observability`.
 pub(super) fn check_chat(cfg: &Config) -> Check {
-    let model = dig(cfg, "chat.model")
-        .and_then(|v| v.as_str())
-        .unwrap_or("?")
-        .to_string();
+    // `chat.model` — общая секция; умолчание `?` — исторический фолбэк диагностики
+    // (у RAG оно другое, поэтому в схеме ключ хранится как `Option`).
+    let model = match typed(cfg) {
+        Some(t) => t.chat().model_or("?").to_string(),
+        None => dig(cfg, "chat.model")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string(),
+    };
     let configured = hds_core::config::llm_parallel(cfg);
     match probe_role(cfg, "chat", PROBE_TIMEOUT) {
         Probe::Llama(props) => {
@@ -492,9 +525,13 @@ pub(super) fn check_chat(cfg: &Config) -> Check {
 
 /// Пункт 4: embedding-роль (критично для поиска).
 pub(super) fn emb_check(cfg: &Config, probe: &Probe) -> Check {
-    let model = dig(cfg, "embedding.model")
-        .and_then(|v| v.as_str())
-        .unwrap_or("text-embedding-bge-m3");
+    let model = match typed(cfg) {
+        Some(t) => t.embedding().model.clone(),
+        None => dig(cfg, "embedding.model")
+            .and_then(|v| v.as_str())
+            .unwrap_or("text-embedding-bge-m3")
+            .to_string(),
+    };
     match probe {
         Probe::Llama(_) => Check::new(
             "emb",
@@ -647,17 +684,26 @@ pub(super) fn check_mpp(has: bool) -> Check {
 
 /// Пункт 7d: реранкер (только если включён в конфиге).
 pub(super) fn check_rerank(cfg: &Config) -> Option<Check> {
-    if !dig(cfg, "rerank.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
+    // `rerank.*` — своя секция: типизированный вид, при ошибке разбора — `dig`.
+    let (enabled, url) = match typed(cfg) {
+        Some(t) => {
+            let r = t.rerank();
+            (r.enabled, r.base_url().to_string())
+        }
+        None => (
+            dig(cfg, "rerank.enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            dig(cfg, "rerank.url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://localhost:8012/v1")
+                .trim_end_matches('/')
+                .to_string(),
+        ),
+    };
+    if !enabled {
         return None;
     }
-    let url = dig(cfg, "rerank.url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http://localhost:8012/v1")
-        .trim_end_matches('/')
-        .to_string();
     let ok = crate::embed::split_base(&url)
         .ok()
         .map(|(host, port, _)| {
@@ -703,9 +749,15 @@ pub(super) fn check_profile(cfg: &Config) -> Check {
             hds_core::config::state_dir(cfg).display()
         ));
     }
-    let enabled = hds_core::config::dig(cfg, "access.enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    // `access.enabled` — общая секция (гейт не привязан к профилю): типизированный
+    // вид, при ошибке — `dig`. Секция `ui` проверяется на **наличие**, поэтому
+    // остаётся `dig`: типизированный вид заполнил бы её дефолтами.
+    let enabled = match typed(cfg) {
+        Some(t) => t.access().map(|a| a.enabled).unwrap_or(false),
+        None => hds_core::config::dig(cfg, "access.enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    };
     let has_ui = hds_core::config::dig(cfg, "ui")
         .and_then(|v| v.as_mapping())
         .map(|m| !m.is_empty())
@@ -779,17 +831,25 @@ pub(super) fn check_audit(cfg: &Config) -> Check {
 /// публикует сервис напрямую (в обход reverse-proxy) — предупреждаем; связка
 /// «не-loopback + trusted_proxy» позволяет подделать IP заголовком.
 pub(super) fn check_perimeter(cfg: &Config) -> Check {
-    let ui_host = hds_core::config::dig(cfg, "ui.host")
-        .and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1");
-    let mcp_host = hds_core::config::dig(cfg, "mcp_http.host")
-        .and_then(|v| v.as_str())
-        .unwrap_or("127.0.0.1");
+    // `ui.host` / `mcp_http.host` — общие секции: типизированный вид, при ошибке — `dig`.
+    let (ui_host, mcp_host) = match typed(cfg) {
+        Some(t) => (t.ui().host.clone(), t.mcp_http().host.clone()),
+        None => (
+            hds_core::config::dig(cfg, "ui.host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("127.0.0.1")
+                .to_string(),
+            hds_core::config::dig(cfg, "mcp_http.host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("127.0.0.1")
+                .to_string(),
+        ),
+    };
     let trusted = hds_core::net::trusted_proxy(cfg);
     let rl_enabled = hds_core::config::dig(cfg, "rate_limit.enabled")
         .and_then(|v| v.as_bool())
         .unwrap_or_else(|| hds_core::config::profile(cfg).is_server());
-    let non_loop = !is_loopback(ui_host) || !is_loopback(mcp_host);
+    let non_loop = !is_loopback(&ui_host) || !is_loopback(&mcp_host);
     let mut msgs = vec![format!(
         "ui.host={ui_host}, mcp_http.host={mcp_host}; trusted_proxy={trusted}; rate_limit={}",
         if rl_enabled {
@@ -1031,9 +1091,12 @@ pub(super) fn check_chat_provider(cfg: &Config) -> Check {
 /// R1.4 (PLAN_TRANSCRIBE_SERVICE): `index.transcribe` — legacy-ключ. ASR вынесена из конвейера
 /// индексации: медиа пропускается как `skipped_media`, тексты медиа даёт только автотранскрибация.
 pub fn check_index_transcribe_legacy(cfg: &Config) -> Check {
-    let on = dig(cfg, "index.transcribe")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let on = match typed(cfg) {
+        Some(t) => t.index().transcribe.unwrap_or(false),
+        None => dig(cfg, "index.transcribe")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    };
     if on {
         Check::new(
             "index-transcribe",

@@ -19,7 +19,7 @@ use hds_agent::{
     projects as agent_projects, run as agent_run, secrets as agent_secrets,
     settings as agent_settings, ArtifactRegistry,
 };
-use hds_core::config::{self, dig, Config};
+use hds_core::config::{self, dig, Config, TypedConfig};
 use hds_core::error::Result;
 use hds_core::tools::which;
 use hds_core::{db, http};
@@ -100,8 +100,15 @@ pub(super) fn check_agent_in(
     // Пункты «на проект» (маршрут, индекс, демон, очередь) без проекта не
     // проверяются: маршрут и индексация живут в разрезе `P`.
     if !selected.is_empty() {
-        let host = dig(cfg, "mcp_http.host")
-            .and_then(|v| v.as_str())
+        // `mcp_http.host` — общая секция: типизированный вид, при ошибке — `dig`.
+        let raw_host = match TypedConfig::from_value(cfg) {
+            Ok(t) => Some(t.mcp_http().host.clone()),
+            Err(_) => dig(cfg, "mcp_http.host")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+        };
+        let host = raw_host
+            .as_deref()
             .map(str::trim)
             .filter(|h| !h.is_empty())
             .unwrap_or("127.0.0.1")

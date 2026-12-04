@@ -31,8 +31,9 @@ pub mod server;
 
 pub use desktop::DesktopConfig;
 pub use schema::{
-    unknown_top_level, AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig,
-    IndexConfig, McpHttpConfig, RerankConfig, RootEntry, SearchConfig, UiConfig, KNOWN_TOP_LEVEL,
+    unknown_top_level, AccessConfig, AgentConfig, ChatConfig, ChunkConfig, DbConfig,
+    EmbeddingConfig, IndexConfig, McpHttpConfig, RerankConfig, RootEntry, SearchConfig, UiConfig,
+    WatchConfig, KNOWN_TOP_LEVEL,
 };
 pub use server::ServerConfig;
 
@@ -356,6 +357,22 @@ impl TypedConfig {
         match self {
             TypedConfig::Desktop(c) => &c.index,
             TypedConfig::Server(c) => &c.index,
+        }
+    }
+
+    /// Секция `chunk:` (общая для обоих профилей).
+    pub fn chunk(&self) -> &ChunkConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.chunk,
+            TypedConfig::Server(c) => &c.chunk,
+        }
+    }
+
+    /// Секция `watch:` (общая для обоих профилей).
+    pub fn watch(&self) -> &WatchConfig {
+        match self {
+            TypedConfig::Desktop(c) => &c.watch,
+            TypedConfig::Server(c) => &c.watch,
         }
     }
 
@@ -852,6 +869,62 @@ mod typed_tests {
         assert_eq!(legacy[1].project, "Sales", "явный проект доезжает как есть");
     }
 
+    /// Этап 2 (парсеры доменов): `index.*` (пределы/чанки/OCR/`transcribe`),
+    /// `chunk.*` и `watch.*` — паритет с `dig` на реальном шаблоне.
+    #[test]
+    fn typed_index_chunk_watch_match_dig_on_example() {
+        let tpl = include_str!("../../../../config.example.yaml");
+        let desktop = tpl
+            .split("# === SERVER ONLY ===")
+            .next()
+            .expect("desktop half");
+        let cfg: Config = serde_yaml::from_str(desktop).expect("desktop-половина шаблона");
+        let t = TypedConfig::from_value(&cfg).expect("typed");
+
+        let dig_u = |k: &str, d: u64| dig(&cfg, k).and_then(|v| v.as_u64()).unwrap_or(d);
+        let dig_i = |k: &str, d: i64| dig(&cfg, k).and_then(|v| v.as_i64()).unwrap_or(d);
+        let dig_b = |k: &str, d: bool| dig(&cfg, k).and_then(|v| v.as_bool()).unwrap_or(d);
+        let dig_s = |k: &str, d: &str| {
+            dig(&cfg, k)
+                .and_then(|v| v.as_str())
+                .unwrap_or(d)
+                .to_string()
+        };
+
+        let idx = t.index();
+        assert_eq!(idx.max_file_mb, dig_u("index.max_file_mb", 200));
+        assert_eq!(idx.max_media_mb, dig_u("index.max_media_mb", 2500));
+        assert_eq!(idx.max_chunks, dig_u("index.max_chunks", 3000));
+        assert_eq!(idx.clip, dig_b("index.clip", true));
+        assert_eq!(idx.ocr_lang, dig_s("index.ocr_lang", "rus+eng"));
+        // Ключи-опции: `None` тогда и только тогда, когда ключа нет.
+        assert_eq!(
+            idx.ocr_tesseract_cmd.as_deref(),
+            dig(&cfg, "index.ocr_tesseract_cmd").and_then(|v| v.as_str())
+        );
+        assert_eq!(
+            idx.ocr_tessdata.as_deref(),
+            dig(&cfg, "index.ocr_tessdata").and_then(|v| v.as_str())
+        );
+        assert_eq!(
+            idx.transcribe,
+            dig(&cfg, "index.transcribe").and_then(|v| v.as_bool()),
+            "строковый `index.transcribe` — устаревший ключ, умолчание решает потребитель"
+        );
+
+        let ch = t.chunk();
+        assert_eq!(ch.size, dig_u("chunk.size", 800));
+        assert_eq!(ch.overlap, dig_i("chunk.overlap", 120));
+
+        let w = t.watch();
+        assert_eq!(w.debounce_seconds, dig_u("watch.debounce_seconds", 8));
+        assert_eq!(w.max_stable_wait, dig_u("watch.max_stable_wait", 120));
+        assert_eq!(
+            w.reconcile_on_start,
+            dig_b("watch.reconcile_on_start", true)
+        );
+    }
+
     /// Дефолты доменных секций на пустом конфиге — исторические `dig`-фолбэки
     /// (`search`/`rerank`/бюджеты `chat`), которые раньше стояли по месту.
     #[test]
@@ -880,6 +953,30 @@ mod typed_tests {
             (40, 40, 60, 500)
         );
         assert_eq!((s.fts_weight, s.vec_weight, s.clip_weight), (1.0, 1.0, 1.0));
+
+        // Этап 2: пределы обхода, чанкер и демон `watch`.
+        let i = t.index();
+        assert_eq!(
+            (i.max_file_mb, i.max_media_mb, i.max_chunks),
+            (200, 2500, 3000)
+        );
+        assert!(i.clip, "CLIP включён по умолчанию");
+        assert_eq!(i.ocr_lang, "rus+eng");
+        assert_eq!(
+            i.transcribe, None,
+            "ключа нет — умолчание решает потребитель"
+        );
+        assert_eq!(
+            (i.ocr_tesseract_cmd.as_deref(), i.ocr_tessdata.as_deref()),
+            (None, None)
+        );
+
+        let ch = t.chunk();
+        assert_eq!((ch.size, ch.overlap), (800, 120));
+
+        let w = t.watch();
+        assert_eq!((w.debounce_seconds, w.max_stable_wait), (8, 120));
+        assert!(w.reconcile_on_start, "сверка при старте включена");
     }
 
     /// `chat.rag_max_tokens` сильнее `chat.max_tokens` — как прежняя цепочка

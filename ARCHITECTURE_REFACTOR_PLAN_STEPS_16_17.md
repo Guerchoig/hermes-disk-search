@@ -562,10 +562,36 @@ cargo tree -p hds-ui -i hds-agent             # пусто
 >   `rag_max_tokens` над `max_tokens` (`typed_rag_budget_prefers_rag_max_tokens`).
 > * Стоимость одного разбора — 3,3 мкс (debug, замер на шаблоне), т.е. на пути
 >   запроса (`search`/`ask`) незаметна.
-> * **Осталось (этапы 2–3):** `hds-index` (`pipeline`, `watch`, `transcribe`,
->   `autotranscribe`, `diag/*`), `hds-core` (`audit`, `cline`, `net`, `queue`,
->   `ratelimit`, `access`, `tools` и хелперы `config/mod.rs`) и `hds-clip`
+> * **Осталось (этап 3):** `hds-index` — `diag` по чужим доменам (`llm_server.*`,
+>   `gpu.*`, `diarization.*`, `auto_transcribe.*`), `pipeline` (`index.roots`/
+>   `exclude_*` через `string_list`), `transcribe`/`autotranscribe` (свой домен,
+>   `hds-transcribe`), `hds-core` (`audit`, `cline`, `net`, `queue`, `ratelimit`,
+>   `access`, `tools` и хелперы `config/mod.rs`) и `hds-clip`
 >   (`index.clip_vision_model`/`clip_text_model`/`clip_tokenizer`).
+
+> **Выполнено (парсеры доменов, этап 2 — `hds-index`).** Общие секции в
+> `hds-index` читаются через `TypedConfig`: `index.max_file_mb`/`max_media_mb`/
+> `max_chunks`/`clip`/`transcribe`/`ocr_*`, `chunk.size`/`overlap`,
+> `watch.*`, `embedding.dim`/`model`, `chat.model`, `rerank.enabled`/`url`,
+> `access.enabled`, `ui.host`, `mcp_http.host` (≈24 точки: `pipeline`, `watch`,
+> `transcribe`, `diag::{index,agent}`). В `schema.rs` появились поля
+> `IndexConfig::{max_media_mb, max_chunks, transcribe, ocr_tesseract_cmd,
+> ocr_lang, ocr_tessdata}` и секции `ChunkConfig`/`WatchConfig`
+> (+`TypedConfig::{chunk, watch}`);
+> паритет с `dig` закреплён тестом `typed_index_chunk_watch_match_dig_on_example`
+> на реальном шаблоне и расширенным `typed_domain_defaults_match_legacy_fallbacks`.
+> `index.transcribe` и `ocr_tesseract_cmd`/`ocr_tessdata` — `Option`: у
+> `TranscribeConfig` историческое умолчание `true`, у конвейера и диагностики —
+> `false`, а OCR-пути различают «ключа нет» и «пустая строка».
+> **Осталось на `dig` осознанно:** `embedding.batch_size` в `pipeline`
+> (умолчание **32**, а в `EmbeddingConfig` — 64), `chat.base_url` в диагностике
+> (фолбэк — пустая строка), секция `ui` в `check_profile` (проверяется
+> **наличие**, а типизированный вид заполнил бы её дефолтами), `rate_limit.*`
+> (server-секция своего домена) и чужие домены `llm_server.*`/`gpu.*`/
+> `llm.*`/`diarization.*`/`auto_transcribe.*`/`anonymize.*`.
+> Проверено: `cargo test -p hds-core` — 100, `-p hds-index --lib`/`--tests` — 51
+> и все интеграционные наборы; живой `hds check` — тексты и значения прежние
+> (в т.ч. `rerank.enabled`, perimeter, `index.transcribe`).
 
 ### 6.5 Порядок
 

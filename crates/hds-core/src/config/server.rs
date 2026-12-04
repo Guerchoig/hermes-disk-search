@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_yaml::Value;
 
 use super::schema::{
-    AccessConfig, AgentConfig, ChatConfig, DbConfig, EmbeddingConfig, IndexConfig, McpHttpConfig,
-    RerankConfig, SearchConfig, UiConfig,
+    AccessConfig, AgentConfig, ChatConfig, ChunkConfig, DbConfig, EmbeddingConfig, IndexConfig,
+    McpHttpConfig, RerankConfig, SearchConfig, UiConfig, WatchConfig,
 };
 use super::Profile;
 
@@ -22,8 +22,12 @@ use super::Profile;
 pub struct ServerConfig {
     /// `db_path` (ключ верхнего уровня) — абсолютный или относительно `state_dir`.
     pub db_path: Option<String>,
-    /// `index:` — корни, исключения, CLIP, предел размера файла.
+    /// `index:` — корни, исключения, CLIP, пределы размера и чанков, OCR.
     pub index: IndexConfig,
+    /// `chunk:` — размер чанка и перекрытие.
+    pub chunk: ChunkConfig,
+    /// `watch:` — демон `hds watch` (debounce, сверка при старте).
+    pub watch: WatchConfig,
     /// `db:` — параметры подключения.
     pub db: DbConfig,
     /// `embedding:` — клиент фасада `:8011`.

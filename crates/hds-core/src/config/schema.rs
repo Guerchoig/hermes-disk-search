@@ -69,8 +69,23 @@ pub struct IndexConfig {
     /// `index.clip` — контентный поиск по картинкам (дефолт `true`, как `hds-search`).
     pub clip: bool,
     /// `index.max_file_mb` — предел размера файла для зеркала агента
-    /// (`hds agent sync`, В-3; дефолт 200 МБ — как прежний `dig`-фолбэк).
+    /// (`hds agent sync`, В-3) и обхода конвейера (дефолт 200 МБ — прежний `dig`-фолбэк).
     pub max_file_mb: u64,
+    /// `index.max_media_mb` — предел размера медиа при обходе (дефолт 2500 МБ).
+    pub max_media_mb: u64,
+    /// `index.max_chunks` — лимит чанков на файл (дефолт 3000; `0` — без лимита).
+    pub max_chunks: u64,
+    /// `index.transcribe` — **устаревший** ключ ASR в индексации. `None` — ключа нет,
+    /// поэтому умолчание задаёт потребитель: конвейер и диагностика считают его
+    /// выключенным (`false`), а `TranscribeConfig` — включённым (`true`). Как `Option`,
+    /// он не «уравнивает» исторически разные фолбэки.
+    pub transcribe: Option<bool>,
+    /// `index.ocr_tesseract_cmd` — путь к `tesseract` (`None` — искать в `PATH`).
+    pub ocr_tesseract_cmd: Option<String>,
+    /// `index.ocr_lang` — языки OCR через `+` (дефолт `rus+eng`).
+    pub ocr_lang: String,
+    /// `index.ocr_tessdata` — каталог `tessdata` (`None` — стандартные каталоги).
+    pub ocr_tessdata: Option<String>,
 }
 
 impl Default for IndexConfig {
@@ -81,6 +96,53 @@ impl Default for IndexConfig {
             exclude_paths: Vec::new(),
             clip: true,
             max_file_mb: 200,
+            max_media_mb: 2500,
+            max_chunks: 3000,
+            transcribe: None,
+            ocr_tesseract_cmd: None,
+            ocr_lang: "rus+eng".to_string(),
+            ocr_tessdata: None,
+        }
+    }
+}
+
+/// Секция `chunk:` — нарезка текста на чанки (порт `hds/chunker.py`).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ChunkConfig {
+    /// `chunk.size` — размер чанка в символах (дефолт 800).
+    pub size: u64,
+    /// `chunk.overlap` — перекрытие соседних чанков (дефолт 120).
+    pub overlap: i64,
+}
+
+impl Default for ChunkConfig {
+    fn default() -> Self {
+        ChunkConfig {
+            size: 800,
+            overlap: 120,
+        }
+    }
+}
+
+/// Секция `watch:` — демон `hds watch` (наблюдение за корнями).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct WatchConfig {
+    /// `watch.debounce_seconds` — пауза «файл успокоился», с (дефолт 8).
+    pub debounce_seconds: u64,
+    /// `watch.max_stable_wait` — предел ожидания стабильности файла, с (дефолт 120).
+    pub max_stable_wait: u64,
+    /// `watch.reconcile_on_start` — сверка индекса с дисками при старте (дефолт `true`).
+    pub reconcile_on_start: bool,
+}
+
+impl Default for WatchConfig {
+    fn default() -> Self {
+        WatchConfig {
+            debounce_seconds: 8,
+            max_stable_wait: 120,
+            reconcile_on_start: true,
         }
     }
 }

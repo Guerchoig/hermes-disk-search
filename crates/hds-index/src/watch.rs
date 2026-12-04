@@ -25,7 +25,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hds_core::config::{dig, project_root, Config};
+use hds_core::config::{dig, project_root, Config, TypedConfig};
 use hds_core::db;
 use hds_core::error::Result;
 
@@ -423,12 +423,22 @@ pub fn handle_event(
     event: &WatchEvent,
     state: &mut WatchState,
 ) -> Result<Option<String>> {
-    let debounce = dig(cfg, "watch.debounce_seconds")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(8);
-    let max_wait = dig(cfg, "watch.max_stable_wait")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(120);
+    // `watch.*` — своя секция: типизированный вид (шаг 6, парсеры доменов), при
+    // ошибке разбора — прежние `dig`-фолбэки. Разбор один на событие (3,3 мкс).
+    let (debounce, max_wait) = match TypedConfig::from_value(cfg) {
+        Ok(t) => {
+            let w = t.watch();
+            (w.debounce_seconds, w.max_stable_wait)
+        }
+        Err(_) => (
+            dig(cfg, "watch.debounce_seconds")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8),
+            dig(cfg, "watch.max_stable_wait")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(120),
+        ),
+    };
     match event {
         WatchEvent::Modified(p) => {
             let path = abs_path(p);
@@ -535,10 +545,13 @@ pub fn run_watch(
         }
     }
 
-    if dig(cfg, "watch.reconcile_on_start")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-    {
+    let reconcile = match TypedConfig::from_value(cfg) {
+        Ok(t) => t.watch().reconcile_on_start,
+        Err(_) => dig(cfg, "watch.reconcile_on_start")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+    };
+    if reconcile {
         println!("[watch] Сверка индекса с дисками (быстрый stat-обход)...");
         let args = pipeline::RunIndexArgs {
             roots: Some(roots.clone()),

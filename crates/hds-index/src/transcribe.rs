@@ -24,7 +24,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hds_core::config::{dig, project_root, Config};
+use hds_core::config::{dig, project_root, Config, TypedConfig};
 use hds_core::error::{CoreError, Result};
 use hds_core::http;
 use hds_transcribe::Settings;
@@ -193,9 +193,15 @@ impl TranscribeConfig {
                     .map(config_index_to_bridge)
             })
             .unwrap_or(0) as i32;
-        let enabled = dig(cfg, "index.transcribe")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        // `index.transcribe` — общая секция, но историческое умолчание здесь — `true`
+        // (в конвейере и диагностике — `false`), поэтому ключ читается как `Option`:
+        // типизированный вид, при ошибке разбора — прежний `dig`-фолбэк.
+        let enabled = match TypedConfig::from_value(cfg) {
+            Ok(t) => t.index().transcribe.unwrap_or(true),
+            Err(_) => dig(cfg, "index.transcribe")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+        };
         // P1: новые ключи `transcribe.*`; `engine: python` переключает путь,
         // `legacy` оставляет старую HTTP-цепочку нетронутой (§6).
         let settings = hds_transcribe::Settings::from_config(cfg);
