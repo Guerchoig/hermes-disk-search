@@ -351,10 +351,26 @@ cargo test  -p hds-cli --test config_init
 > `page_anonymize_tab_follows_feature` (оба профиля), `server_routes` (сверка с
 > `cfg!(feature = "anonymize")`), `ui_core` — P5-тесты под фичей.
 >
-> **Остаток (вне B-5):** `hds-cli` по-прежнему зависит от `hds-anonymize`
-> напрямую — для команды `hds anon`, поэтому в серверном бинаре крейт всё равно
-> компилируется. Чтобы урезать и бинарь, нужно отдельно решать судьбу `hds anon`
-> (флаги и состав команд CLI — контракт, §B-4).
+> **Остаток закрыт (решение владельца — вариант B).** `hds anon` теперь под той же
+> аддитивной фичей `anonymize`: `#[cfg(feature = "anonymize")]` стоит на модуле
+> `crates/hds-cli/src/cmd/anonymize.rs`, на ветке диспетчера и на строке помощи
+> (`usage()` собирается из полного текста, в урезанной сборке строка вырезается).
+> В урезанной сборке (`cargo build -p hds-cli --no-default-features --features server`)
+> команда отвечает `anon: команда недоступна в этой сборке (нет фичи anonymize)` с
+> кодом 2. Штатные поставки — desktop и `server,anonymize` (её собирает
+> `build_rust_release.ps1`) — не изменились: проверено живыми бинарями трёх профилей
+> (`anon_in_help` 1 / 0 / 1, `hds anon --help` → rc 0 / 2 / 0). Тесты `usage_tests`
+> (в `main.rs`, два `cfg`-варианта) закрепляют обе стороны гейта; оговорка добавлена в
+> README §19.4.
+>
+> **Уточнение к прежней формулировке (важно).** Причина зависимости `hds-cli →
+> hds-anonymize` — не только `hds anon`: крейт нужен и агентской ветке —
+> `cmd/agent.rs` (каталог анонимизированных копий через
+> `Settings::from_config(…).output_dir_abs`) и `cmd/agent_run.rs` (`Client` для
+> деанонимизации). Поэтому **сам крейт из бинаря не уходит**: чтобы убрать и его, нужно
+> отдельное решение — гейтить `hds agent*` (это desktop-функциональность) под `desktop`,
+> но тогда изменится уже штатная серверная поставка (в ней `hds agent` сейчас есть),
+> поэтому без отдельного «да» это не делалось.
 
 **Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.3):
 модули `agent`/`agent_session` под cfg, а зависимости `hds-agent`/`hds-anonymize` в

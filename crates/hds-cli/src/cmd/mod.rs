@@ -5,6 +5,11 @@ pub mod agent;
 pub mod agent_result;
 pub mod agent_run;
 pub mod agent_sync;
+// B-5: `hds anon` — только в сборках с анонимизацией (аддитивная фича `anonymize`,
+// она же включает карточку «Анонимизация» в UI). В урезанной серверной сборке
+// (`--no-default-features --features server`) команды нет; штатная поставка
+// собирается как `server,anonymize` и команду сохраняет.
+#[cfg(feature = "anonymize")]
 pub mod anonymize;
 pub mod ask;
 pub mod auth;

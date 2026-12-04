@@ -7,7 +7,25 @@ use std::process::exit;
 
 use hds_cli::cmd;
 
+/// Текст помощи; строка `hds anon` присутствует только в сборках с фичей
+/// `anonymize` (B-5): в урезанной серверной сборке команды нет — нет и строки.
 fn usage() -> String {
+    let text = usage_text();
+    if cfg!(feature = "anonymize") {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("anon ") {
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// Полный текст помощи (со строкой `hds anon`).
+fn usage_text() -> String {
     "использование: hds <команда> [аргументы]\n\
      \x20 index        [--roots a;b] [--kinds t,p] [--full] [--rechunk] [--limit N]\n\
      \x20              [--no-prune] [--confirm-delete] [--progress-sec N] [--quiet]\n\
@@ -225,7 +243,15 @@ fn run(args: &[String]) -> i32 {
                 2
             }
         },
+        #[cfg(feature = "anonymize")]
         "anon" => cmd::anonymize::cmd_anon(rest),
+        // B-5: урезанная сборка (без фичи `anonymize`) команды не содержит —
+        // сообщаем это явно, а не «неизвестная подкоманда».
+        #[cfg(not(feature = "anonymize"))]
+        "anon" => {
+            eprintln!("anon: команда недоступна в этой сборке (нет фичи `anonymize`)");
+            2
+        }
         "agent" => cmd::agent::cmd_agent(rest),
         "--help" | "-h" | "help" => {
             println!("{}", usage());
@@ -277,5 +303,51 @@ fn flag_bool(args: &[String], name: &str) -> Option<bool> {
         "1" | "true" | "yes" | "on" => Some(true),
         "0" | "false" | "no" | "off" => Some(false),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::usage;
+
+    /// `hds anon` — только в сборках с фичей `anonymize` (B-5): в штатной поставке
+    /// (`server,anonymize`) и в desktop-сборке строка помощи на месте.
+    #[cfg(feature = "anonymize")]
+    #[test]
+    fn usage_lists_anon_with_feature() {
+        let text = usage();
+        assert!(
+            text.lines().any(|l| l.trim_start().starts_with("anon ")),
+            "сборка с анонимизацией: строка `anon` обязана быть в помощи"
+        );
+    }
+
+    /// Урезанная серверная сборка (`--no-default-features --features server`)
+    /// команды не содержит — строки помощи тоже нет.
+    #[cfg(not(feature = "anonymize"))]
+    #[test]
+    fn usage_has_no_anon_without_feature() {
+        let text = usage();
+        assert!(
+            !text.lines().any(|l| l.trim_start().starts_with("anon ")),
+            "урезанная сборка: строки `anon` быть не должно"
+        );
+    }
+
+    /// Гейт `anon` не должен задевать остальные команды.
+    #[test]
+    fn usage_lists_core_commands() {
+        let text = usage();
+        for cmd in [
+            "index",
+            "search",
+            "ask",
+            "check",
+            "service",
+            "agent",
+            "config init",
+        ] {
+            assert!(text.contains(cmd), "нет команды `{cmd}` в помощи");
+        }
     }
 }
