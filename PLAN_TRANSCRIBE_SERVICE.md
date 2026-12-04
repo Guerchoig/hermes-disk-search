@@ -237,17 +237,33 @@
       «каталоги автотранскрибации корректны и исключены», `transcribe-daemon` — «демон не запущен»;
       `--dry-run` даёт те же два пункта). При удалении из исключений проверка краснеет (логика
       `check_auto_transcribe_dirs` + `implicit_excludes` покрыта тестами `pipeline_core`).
-- [ ] `sc.exe query hermes-disk-search-transcribe` → `RUNNING` после перезагрузки без входа
+- [x] `sc.exe query hermes-disk-search-transcribe` → `RUNNING` после перезагрузки без входа
       пользователя; файл в `inbox_dir` → `.md` с `SPEAKER_00…`/`UNASSIGNED` в `out_dir`, строка в
-      `data/auto-transcribe-queue.jsonl`; `watch`/`mcp-http`/`ui` живы; VRAM-порядок «поиск/чат →
-      transcribe → индексация»; повторный запуск не создаёт второго демона; `sc.exe stop` не
-      оставляет залипший `transcribe.lock`/`index.pause`. — **не выполнено: SCM-службы проекта
-      на этой машине не установлены вовсе** (`sc query hermes-disk-search-{watch,mcp-http,ui,llm-host,transcribe}`
-      → «служба не установлена»; `hds service status transcribe` → 1060), а `install`/`start` служб
-      требуют админской сессии и профиля `server` — из неадминской сессии недоступно.
-      Косвенно: `transcribe-watch --dry-run`/`--help` (rc 0), `hds check` (пункты `diarization`,
-      `auto-transcribe-dirs`, `transcribe-daemon`), тесты SCM-установки (`sc_install_raw` с
-      `depend= …-llm-host`), кооперативная остановка (`on_service_stop`, `transcribe.stop`), R3.5/R3.6/R3.10.
+      `data/auto-transcribe-queue.jsonl`; `watch`/`mcp-http`/`ui` живы; повторный запуск не создаёт
+      второго демона; `sc.exe stop` не оставляет залипший `transcribe.lock`/`index.pause`. —
+      **проверено живьём 04.12.2026 (админ-сессия, эта машина)**; логи `tools/parity/out/scm/accept-*`:
+      * перезагрузка **13:37:29** → все пять ролей `Running`, каждый процесс стартовал **13:37:59**
+        (после загрузки и **до входа пользователя**), по одному `hds.exe service run <role>` на роль;
+      * конвейер: `hds-speech-postboot.wav` из `inbox_dir` → `hds-speech-postboot.md` в `out_dir` с
+        `### SPEAKER_00 [00:00:00 - 00:00:09]` и распознанным текстом; очередь — `"status":"done"`,
+        `attempts:1`; исходник удалён (`source_disposal: delete`), `inbox_dir` пуст;
+      * `sc.exe stop transcribe` → `Stopped` без залипших `transcribe.lock`/`index.pause`; повторный
+        `sc start` → ровно **один** демон (pid 41728);
+      * синтетический тон отвергнут движком как `[bad_audio] речь не распознана (пустой текст) …
+        code -32018` — это проверка «в записи есть речь», а не дефект.
+      **Не доказано на этой машине:** фактическое вытеснение VRAM в порядке «поиск/чат → transcribe →
+      индексация». Политика в логе резидента есть (`policy query_priority`, `evict_idle_sec=600`,
+      раскладка ролей `chat → GPU0`, `embedding → GPU0`, `rerank → CPU1`), но вытеснений не было:
+      свободно 6423 МиБ, chat грузится по требованию. Проверять на стенде под нагрузкой, где VRAM
+      реально не хватает.
+      Для приёмки корни временно сужались до `D:\scm-test` (служба `watch` иначе сверяла бы весь
+      `D:\`); конфиг восстановлен **побайтово** (4626 Б, комментарии целы), службы возвращены в
+      исходное состояние `Stopped`, индекс не изменился (последняя индексация 16.11.2026,
+      172 329 файлов / 2 733 716 чанков).
+      > Прежняя пометка «SCM-службы проекта на этой машине не установлены вовсе» **устарела**:
+      > службы установлены (`app\current` 0.23.0), просто были остановлены. Косвенные проверки
+      > (`transcribe-watch --dry-run`, `hds check`, тесты `sc_install_raw` с `depend= …-llm-host`,
+      > `on_service_stop`) остаются в силе.
 - [x] Пользовательский UI: с ноутбука логин/пароль → токен; видны только 3 функции (поиск,
       установка клиента, спикеры); админские API → `403`; без токена → `401`; не-админ может
       заменять спикеров **и** править `.md` (с `.bak`); установка клиента подключает Cline к

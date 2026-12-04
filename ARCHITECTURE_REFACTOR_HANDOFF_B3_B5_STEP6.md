@@ -197,6 +197,42 @@ hds-agent / hds-anonymize ┘            (agent_service/agent_session/config_edi
 10. **dev-машина:** `llm_host`, `hds watch`, `hds mcp-http`, `hds ui` можно
     останавливать/перезапускать; релизные `target\release\*.exe` бывают заняты —
     собирать в другой `--target-dir`.
+11. **`Get-Content` в PS 5.1 портит UTF-8-без-BOM.** Прочитать `config.yaml` через
+    `Get-Content` (он декодирует как ANSI), а записать через
+    `[System.IO.File]::WriteAllText(..., UTF8)` — двойная перекодировка: кириллица
+    в комментариях превращается в мусор (поймано на конфиге стенда: 4626 → 5933 Б).
+    Править такие файлы только парой `[System.IO.File]::ReadAllText` /
+    `WriteAllText` с явным `UTF8Encoding($false)`, держать `.bak` и сверять размер
+    и содержимое чтением после записи.
+12. **`Get-CimInstance Win32_Process` отдаёт `CreationDate` как `DateTime`**, а не
+    DMTF-строку: `[Management.ManagementDateTimeConverter]::ToDateTime(...)` на нём
+    падает («аргумент вне диапазона»). Принимать оба вида (`-isnot [datetime]`).
+13. **Терминал этой сессии изредка подставляет лишний символ в начало команды**
+    (`сpowershell …`, `с$env:…`): команда не выполняется, а вывод похож на ошибку
+    скрипта. Признак — кириллический символ перед именем команды. Лечение: повторить
+    команду; результат сверять по файлам и логам, а не по консоли.
+14. **Процессы служб под `LocalSystem` видны только из админ-сессии:** в неадминском
+    процессе `Win32_Process.CommandLine` для них `null`, поэтому список PID пуст.
+    Состояние служб брать `Get-Service`/`sc query` (работают и без админа), а PID и
+    командную строку — только под админом.
+15. **`hds <команда> --help` у команд с собственным разбором argv не печатает
+    справку, а запускает команду** (`hds ui --help` поднял UI на `127.0.0.1:8765` и
+    держал терминал >300 с). Справка — `hds --help` / `hds help`.
+16. **Приёмка SCM требует админ-сессии** (`sc.exe start/stop` без неё недоступны).
+    Скрипты: `tools/parity/out/scm_probe.ps1` (read-only срез),
+    `scm_accept.ps1` (`dryrun|start|media|stop|boot`), `scm_roots.ps1`
+    (`narrow|restore|status`); логи — `tools/parity/out/scm/`. Фаза `boot`
+    сравнивает `CreationDate` процессов с `LastBootUpTime` — без этого «перезагрузку»
+    легко принять без перезагрузки (поймано: те же PID спустя 3 минуты).
+17. **`watch` + `index.roots: D:\` — старт службы запускает `reconcile_on_start` по
+    всему диску** (на стенде 17 ГБ индекса). На приёмке сужать корни
+    (`scm_roots.ps1 -Phase narrow`, бэкап + `-Phase restore`); после восстановления
+    конфига **сначала остановить `watch`**, иначе он может начать сверку по `D:\`.
+18. **`hds anon` / `hds agent*` и «урезанная» серверная сборка.** Команды гейтятся
+    фичей `anonymize` (B-5), но крейты `hds-anonymize`/`hds-agent` из бинаря так не
+    уходят: они приходят транзитивно через `hds-index` (`hds check`: пункты
+    `anonymize`, `agent-*`) и `hds-app`. Проверять граф —
+    `cargo tree -p hds-cli --no-default-features --features server --depth 2`.
 
 ---
 
