@@ -223,8 +223,16 @@ async function handle(message: DownMessage): Promise<void> {
     case 'send':
       return send(message);
     case 'abort':
-      if (cline && sessionId) await cline.abort(sessionId, 'user_abort');
+      // D-1: `done` отправляем **до** отмены. `cline.abort` не возвращает
+      // управление, пока ход висит в `host_call` (например, в `ask_user`),
+      // поэтому ожидание здесь оставляло Rust без `done` — и `busy` не снимался.
+      // Отмену запускаем в фоне: ход завершится событием `turn_end`.
       channel.done(message.id, true, {});
+      if (cline && sessionId) {
+        void cline.abort(sessionId, 'user_abort').catch(() => {
+          /* отмена best-effort: ход всё равно закроется по событию */
+        });
+      }
       return;
     case 'stop':
       await closeSession();

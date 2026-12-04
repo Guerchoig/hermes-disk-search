@@ -110,6 +110,12 @@ pub struct Turn {
     /// Насосу пора выходить (`stop`, сброс состояния тестов), а висящий вопрос —
     /// снять (иначе поток чтения воркера не прочитает `abort`).
     stop: AtomicBool,
+    /// Ход остановлен пользователем (`abort`): новые вопросы агента не
+    /// публикуются, а сразу отклоняются (D-1). SDK после ошибки прерванного
+    /// `ask_user` делает ещё итерацию и спрашивает снова — без этого гейта UI
+    /// видел бы второй вопрос, а `busy` не снимался бы до таймаута воркера
+    /// (30 мин). Сбрасывается следующим `message`.
+    aborted: AtomicBool,
     events: Mutex<VecDeque<Item>>,
     session: Mutex<Option<String>>,
     pump: Mutex<Option<JoinHandle<()>>>,
@@ -132,6 +138,7 @@ impl Turn {
             busy: AtomicBool::new(false),
             opened: AtomicBool::new(false),
             stop: AtomicBool::new(false),
+            aborted: AtomicBool::new(false),
             events: Mutex::new(VecDeque::with_capacity(RING)),
             session: Mutex::new(None),
             pump: Mutex::new(None),
@@ -383,6 +390,12 @@ impl UiAskUser {
 
 impl AskUser for UiAskUser {
     fn ask(&self, question: &str) -> Result<Value, String> {
+        // D-1: после `abort` SDK делает ещё итерацию и спрашивает снова. Вопрос
+        // не публикуем (`ask_id` не выдаём, `ask` в ленту не кладём) — иначе UI
+        // показывает второй вопрос, а `busy` висит до таймаута воркера.
+        if self.turn.aborted.load(Ordering::SeqCst) {
+            return Err("вопрос снят: ход остановлен".to_string());
+        }
         let id = self.ask.post(question);
         self.turn.push(
             "ask",
@@ -1116,6 +1129,8 @@ impl AgentApi {
                 "ход уже идёт — дождитесь ответа или нажмите «Стоп»",
             ));
         }
+        // Новый ход снимает гейт D-1: вопросы агента снова публикуются.
+        turn.aborted.store(false, Ordering::SeqCst);
         let result = self.start_turn(cfg, &rec, &turn, text, session);
         if result.is_err() {
             turn.busy.store(false, Ordering::SeqCst);
@@ -1448,6 +1463,10 @@ impl AgentApi {
         // Грабля §6 п.5: поток чтения воркера заблокирован в `ask_user`, пока
         // висит вопрос, и `abort` не был бы прочитан. Снимаем вопрос первым.
         let turn = self.turn(&rec.id);
+        // D-1: гейт ставится **до** снятия вопроса — поток чтения воркера уже
+        // после `cancel_ask` может снова вызвать `ask_user`, и новый вопрос не
+        // должен попасть в ленту.
+        turn.aborted.store(true, Ordering::SeqCst);
         turn.cancel_ask();
         let mut registry = self.registry.lock().unwrap_or_else(|e| e.into_inner());
         let Some(gateway) = registry.get_mut(&rec.id) else {
@@ -1485,7 +1504,9 @@ impl AgentApi {
             ));
         };
         // Вопрос снимаем до `stop`: поток чтения воркера иначе не прочитает
-        // команду (грабля §6 п.5).
+        // команду (грабля §6 п.5). Гейт D-1 — как у `abort`: после остановки
+        // новый вопрос агента не должен попасть в ленту.
+        turn.aborted.store(true, Ordering::SeqCst);
         turn.cancel_ask();
         {
             let mut registry = self.registry.lock().unwrap_or_else(|e| e.into_inner());
@@ -1574,6 +1595,7 @@ impl AgentApi {
         for turn in &turns {
             turn.stop.store(true, Ordering::SeqCst);
             turn.busy.store(false, Ordering::SeqCst);
+            turn.aborted.store(false, Ordering::SeqCst);
             // Висящий вопрос снять: поток чтения воркера иначе не выйдет.
             turn.cancel_ask();
         }
@@ -1770,6 +1792,32 @@ mod tests {
         assert_eq!(ask.answer(id, "три дня"), Ok(()));
         assert_eq!(ask.pending(), None, "ответ снял вопрос");
         assert_eq!(ask.answer(id, "ещё"), Err(AskError::None));
+    }
+
+    /// D-1: после `abort` ход может снова вызвать `ask_user` — вопрос **не**
+    /// публикуется (нет `ask`/`ask_id`), вызов сразу отклоняется тем же текстом,
+    /// что и штатное снятие вопроса.
+    #[test]
+    fn ask_after_abort_is_rejected_without_publishing_question() {
+        let api = AgentApi::for_tests();
+        let turn = api.turn("P0003");
+        let ask = Arc::new(AskState::default());
+        turn.aborted.store(true, Ordering::SeqCst);
+
+        let ui = UiAskUser::new(Arc::clone(&turn), Arc::clone(&ask), Duration::from_secs(1));
+        let err = ui.ask("Продолжать? [PERSON_1]").unwrap_err();
+        assert_eq!(err, "вопрос снят: ход остановлен");
+        assert_eq!(ask.pending(), None, "вопрос не опубликован");
+
+        let feed = api.events_json("P0003", 0, RING);
+        assert!(
+            feed["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|e| e["kind"] != "ask"),
+            "нового `ask` в ленте нет: {feed}"
+        );
     }
 
     /// Ответ приходит из другого потока (как `POST /api/agent/answer`) —
