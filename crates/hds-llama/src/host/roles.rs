@@ -516,27 +516,13 @@ pub(super) fn whisper_device(
     }
 }
 
-/// R3.4 (PLAN_TRANSCRIBE_SERVICE): каталоги моделей в порядке приоритета —
-/// env `HDS_MODELS_DIR` → `%ProgramData%\hermes-disk-search\models` (машинный, виден
-/// службам под LocalSystem) → общий каталог движка `%APPDATA%\OpenResearchTools\models`.
-/// Перебор идёт по списку: первый каталог с найденной моделью побеждает.
+/// R3.4/W5: порядок каталогов моделей один на весь проект — `hds_diarize::models_roots`
+/// (там же, где поиск модели Nemotron-3: `hds check` и `llm_host` не расходятся).
+/// Приоритет прежний: env `HDS_MODELS_DIR` → `%ProgramData%\hermes-disk-search\models`
+/// (машинный, виден службам под LocalSystem) → общий каталог движка
+/// `%APPDATA%\OpenResearchTools\models`.
 pub(super) fn models_roots() -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    if let Some(v) = std::env::var_os("HDS_MODELS_DIR") {
-        if !v.is_empty() {
-            out.push(PathBuf::from(v));
-        }
-    }
-    if let Some(pd) = std::env::var_os("ProgramData") {
-        let p = PathBuf::from(pd);
-        if !p.as_os_str().is_empty() {
-            out.push(p.join("hermes-disk-search").join("models"));
-        }
-    }
-    if let Some(base) = directories::BaseDirs::new() {
-        out.push(base.config_dir().join("OpenResearchTools").join("models"));
-    }
-    out
+    hds_diarize::models_roots()
 }
 
 /// whisper-модель из общего каталога моделей: `*.bin`/`*.gguf` в каталоге `*whisper*`.
