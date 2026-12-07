@@ -17,7 +17,9 @@
 > [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md));
 > дополнено 2026-12-07 после фазы B плана V2 (B-10…B-11 — остатки ручной сборки
 > HTTP, найденные при исполнении
-> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md))
+> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md));
+> дополнено 2026-12-07 после фазы C плана V2 (B-12…B-14 — находки при исполнении
+> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md))
 
 ## Сводка
 
@@ -34,6 +36,9 @@
 | [B-9](#b-9--programdata-каталоги-моделей) | `ProgramData`-каталоги моделей в одно место | пять независимых чтений `ProgramData` для «машинного» каталога моделей — расхождение уже возможно | средний: у `hds-anonymize`/`diag` свои приоритеты поиска | 2–3 ч | P3 |
 | [B-10](#b-10--write_head-для-потоковых-ответов-sse-файл) | `write_head` для потоковых ответов (SSE, файл) | после фазы B транспорт один, но status-line и заголовки для SSE и отдачи файла собираются руками | низкий: два места, оба — потоки; `write_reply_with` их не заменяет | 0,5–1 ч | P3 |
 | [B-11](#b-11--сборка-запроса-в-hds_corehttp-клиент) | Сборка запроса в `hds_core::http` (клиент) | `Connection: close`/`Host`/`Content-Length` собираются строкой в единственном клиенте | низкий: один файл, поведение задаётся тестами `request_url` | 0,5–1 ч | P3 |
+| [B-12](#b-12--hds-mcp-тянет-весь-домен-через-hds-app) | `hds-mcp` → `hds-app` тянет весь домен | критерий §4 V2-13 (`cargo tree -p hds-mcp` → пусто) недостижим: MCP видит `hds-index`/`hds-agent`/`hds-anonymize`/`hds-transcribe`/`hds-diarize`/`hds-extract` | средний: `hds-app` общий для UI/MCP/CLI, нужны проверки обоих профилей | 2–3 ч (или 0,25 ч — снять критерий из плана) | P2 |
+| [B-13](#b-13--реэкспорт-hds_coreembed-в-hds-index-ради-тестов) | Реэкспорт `hds_core::embed` в `hds-index` | после V2-13 файл держится только ради 5 интеграционных тестов `hds-index` и старых путей `hds_index::Embedder` в `hds-app`/`hds-cli` | низкий: только пути импортов, поведение не меняется | 0,5 ч | P3 |
+| [B-14](#b-14--устаревшие-doc-ссылки-после-переносов-v2-12v2-14) | Устаревшие doc-ссылки после V2-12/V2-14 | `config/schema.rs:172` ссылается на `hds_index::embed`, `hds-diag/src/transcribe.rs:210` — на `hds_llama` (из-за этого план V2 числил `hds-llama` в зависимостях `hds-diag`) | нулевой: только комментарии | 0,25 ч | P3 |
 
 ---
 
@@ -642,6 +647,96 @@ watcher'у снять lock). Варианты:
 
 ---
 
+## B-12 — `hds-mcp` тянет весь домен через `hds-app`
+
+**Зачем.** Фаза C разорвала `hds-search → hds-index` (V2-13), но потребитель поиска
+`hds-mcp` всё равно видит весь слой 3: в его зависимостях есть `hds-app`
+(`crates/hds-mcp/Cargo.toml:16`), а `hds-app` берёт `hds-index`, `hds-search`,
+`hds-extract`, `hds-agent`, `hds-anonymize`, и через `hds-index` — `hds-transcribe`,
+`hds-diarize`, `hds-clip`. Из-за этого критерий приёмки §4 V2-13
+(`cargo tree -p hds-mcp … | Select-String 'hds-(agent|anonymize|diarize|transcribe|extract)'`
+→ пусто) недостижим ни на одном шаге фазы C: он выполняется только по `hds-search`,
+а по `hds-mcp` — нет.
+
+**Где.**
+
+| Файл | Строки | Что там |
+|---|---|---|
+| `crates/hds-mcp/Cargo.toml` | 16 | `hds-app = { path = "../hds-app" }` — единственный путь к домену |
+| `crates/hds-app/Cargo.toml` | 15–26 | `hds-core`, `hds-index`, `hds-diag`, `hds-search`, `hds-extract`, `hds-agent`, `hds-anonymize` |
+
+**Что сделать.** Один из двух вариантов — решение за владельцем:
+
+1. расщепить `hds-app` на «поиск/статус/диагностика» (нужно MCP) и
+   «индексация/агент/транскрибация» (нужно UI и CLI) — тогда `hds-mcp` перестаёт
+   видеть индексный слой транзитивно;
+2. оставить как есть и записать в §2.2 плана V2 явное исключение: слою 5 разрешается
+   транзитивно тянуть весь слой 3–3b через `hds-app`, а критерий по `hds-mcp` из §4
+   V2-13 снять (иначе следующая фаза снова упрётся в невыполнимую проверку).
+
+**Риски.** Средние: `hds-app` общий для UI, MCP и CLI, правка влияет на обе поставки —
+каждый шаг требует `cargo check -p hds-cli`,
+`cargo check -p hds-cli --no-default-features --features server,anonymize` и
+`cargo test -p hds-ui --no-default-features --features server --test server_routes`.
+
+**Оценка:** 2–3 ч для варианта 1, 0,25 ч для варианта 2 (только текст плана), **P2**.
+
+---
+
+## B-13 — реэкспорт `hds_core::embed` в `hds-index` держится ради тестов
+
+**Зачем.** После V2-12/V2-13 `crates/hds-index/src/embed.rs` — одна строка
+`pub use hds_core::embed::*;`. Прод-потребителей у прежнего пути нет: `hds-search`
+переключён на `hds_core` (V2-13), а `hds-app`/`hds-cli` берут `Embedder` из
+`hds_index` только потому, что там он исторически и лежал. Реэкспорт остался из-за
+интеграционных тестов самого `hds-index`, то есть файл живёт ради тестов.
+
+**Где.** `crates/hds-index/src/embed.rs` (весь файл, 5 строк),
+`crates/hds-index/src/lib.rs:36` (`pub use embed::{vector_blob, Embedder};`),
+тесты: `tests/pipeline_core.rs:14`, `tests/pipeline_incremental.rs:16`,
+`tests/pipeline_parity.rs:21`, `tests/watch_core.rs:10`, `tests/watch_live.rs:19`
+(`use hds_index::embed::Embedder;`).
+
+**Что сделать.** Заменить в тестах `hds_index::embed::Embedder` на
+`hds_core::embed::Embedder`; удалить `crates/hds-index/src/embed.rs` и строку
+`pub use embed::{vector_blob, Embedder};`; заодно проверить `hds-app`/`hds-cli`
+(`support.rs:15` — `use hds_index::{Embedder, Sidecar};`) и сократить путь до
+`hds_core` там, где `Sidecar` не нужен. `Sidecar`/`Lemmatizer`/`Extractor` остаются:
+они — реализации, а не порты.
+
+**Риски.** Низкие: только пути импортов, поведение не меняется.
+
+**Оценка:** 0,5 ч, **P3**. Критерий: `git grep -n 'hds_index::embed'` и
+`git grep -n 'pub use embed' -- crates/hds-index` пусты; `cargo test -p hds-index
+-p hds-search -p hds-app -p hds-cli` зелёный.
+
+---
+
+## B-14 — устаревшие doc-ссылки после переносов V2-12/V2-14
+
+**Зачем.** Два комментария ссылаются на пути, которых после фазы C больше нет:
+читатель идёт по ссылке и не находит символ. Одна из этих ссылок уже стоила работы —
+из-за упоминания `hds_llama` в `diag/transcribe.rs` план V2 числил `hds-llama` в
+зависимостях `hds-diag`, хотя обращений к крейту нет (проверено `git grep`: единственное
+совпадение — этот комментарий).
+
+**Где.**
+
+| Файл | Строка | Сейчас | После переноса |
+|---|---|---|---|
+| `crates/hds-core/src/config/schema.rs` | 172 | `hds_index::embed::DEFAULT_BATCH` | правильно — `hds_core::embed::DEFAULT_BATCH` (V2-12) |
+| `crates/hds-diag/src/transcribe.rs` | 210 | «как `hds_llama::diar::Backend::parse`» | крейта в зависимостях `hds-diag` нет и не нужно — переформулировать без пути |
+
+**Что сделать.** Поправить текст комментариев (в `schema.rs` — путь, в `transcribe.rs` —
+убрать путь крейта, оставив смысл «разбор backend-строки как в `llama`-слое»).
+
+**Риски.** Нулевые: только `//!`/`///`, код не меняется.
+
+**Оценка:** 0,25 ч, **P3**. Критерий: `git grep -n 'hds_index::embed' -- crates/hds-core`
+и `git grep -n 'hds_llama' -- crates/hds-diag` пусты.
+
+---
+
 ## Связанные записи (не дублируются здесь)
 
 * **Фаза B плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md)):
@@ -649,6 +744,16 @@ watcher'у снять lock). Варианты:
   и **B-11** (клиент). Проверено и в бэклог **не** вошло: `hds-cli/src/cmd/mcp_http.rs` уже
   ходит через `hds_core::http` (отдельного клиента в пробах нет), `hds-llama/src/http.rs` —
   свой клиент+сервер, вынесен из плана (§4).
+* **Фаза C плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md)):
+  находки при исполнении — **B-12** (транзитивный домен у `hds-mcp` и невыполнимый
+  критерий §4 V2-13), **B-13** (реэкспорт `hds_core::embed` в `hds-index` держится ради
+  тестов), **B-14** (устаревшие doc-ссылки). Проверено и в бэклог **не** вошло:
+  `hds_clip` в `hds-index` — это домен индексации картинок (`pipeline.rs:523,545`), не дубль;
+  `hds-diag` действительно требует `directories` (`crates/hds-diag/src/transcribe.rs:46`,
+  `BaseDirs`) — расхождение с §2 п.1-2 файла фазы, но крейт уже в
+  `[workspace.dependencies]`, новых внешних зависимостей нет; `crate::`-обращений в
+  бывшем `diag` было **11**, а не 9 — в таблице §4 п.3 пропущено
+  `use crate::{pipeline, walk};` (`transcribe.rs:17`).
 * **Фаза A плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md)):
   находки при исполнении — **B-6…B-9**; флейк `hds-core::queue::tests::grant_order`
   вынесен в дефекты — **D-2** в
