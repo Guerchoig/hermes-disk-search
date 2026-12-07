@@ -15,6 +15,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use hds_core::http_server::ReadError;
 use hds_core::queue::{HeavyQueue, QueueConfig, QueueReject};
 
 use crate::auth::{self, AuthEnv};
@@ -385,102 +386,34 @@ struct ReqHead {
     user_agent: Option<String>,
 }
 
-/// Исход чтения запроса (M3 T4): тело сверх лимита — `413` без чтения тела.
-#[allow(clippy::large_enum_variant)]
-enum ReadOutcome {
-    Ok(String, String, String, ReqHead),
-    /// Content-Length выше `http.max_body_kb` — ответить 413.
-    TooLarge,
-    /// Соединение закрыто/ошибка чтения — молча.
-    Closed,
-}
-
-/// Дочитать (и отбросить) тело запроса после заголовков — перед отказом.
+/// Заголовки периметра из общего разбора (`hds_core::http_server`, V2-10).
 ///
-/// F4 (T0): если ответить и закрыть сокет, не прочитав тело, ОС шлёт RST
-/// (в приёмном буфере остались непрочитанные данные) — клиент видит
-/// «connection reset» вместо кода. Читаем до `content_length`, но не более
-/// `CAP` (защита от бесконечного «дочитывания» у враждебного клиента).
-fn drain_body(stream: &mut TcpStream, already: usize, content_length: usize) {
-    const CAP: usize = 8 * 1024 * 1024;
-    let mut remaining = content_length.min(CAP).saturating_sub(already);
-    let mut tmp = [0u8; 8192];
-    while remaining > 0 {
-        let want = remaining.min(tmp.len());
-        match stream.read(&mut tmp[..want]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => remaining -= n,
+/// Прежний код понижал регистр **всего заголовка**, поэтому в `ReqHead` попадали уже
+/// пониженные значения: на этом держится приём Bearer-токена в верхнем регистре
+/// (`resolve_token` считает sha256 от строки как есть). Поведение сохранено осознанно —
+/// `ARCHITECTURE_REFACTOR_PLAN_V2.md` §7.3.
+fn head_from(raw: &hds_core::http_server::RawRequest) -> ReqHead {
+    let mut h = ReqHead::default();
+    for (k, v) in &raw.headers {
+        let v = v.trim().to_ascii_lowercase();
+        match k.as_str() {
+            "authorization" => h.authorization = Some(v),
+            "x-forwarded-for" => h.x_forwarded_for = Some(v),
+            "x-forwarded-proto" => h.x_forwarded_proto = Some(v),
+            "user-agent" => h.user_agent = Some(v),
+            _ => {}
         }
     }
+    h
 }
 
-/// Прочитать один HTTP/1.1-запрос.
-fn read_request(stream: &mut TcpStream, max_body: usize) -> ReadOutcome {
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
-    // читаем до конца заголовков
-    let header_end = loop {
-        let n = match stream.read(&mut tmp) {
-            Ok(n) => n,
-            Err(_) => return ReadOutcome::Closed,
-        };
-        if n == 0 {
-            return ReadOutcome::Closed;
-        }
-        buf.extend_from_slice(&tmp[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
-        }
-        if buf.len() > 1 << 20 {
-            return ReadOutcome::Closed;
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
-    let mut lines = head.split("\r\n");
-    let req_line = lines.next().unwrap_or("");
-    let mut parts = req_line.split_whitespace();
-    let method = parts.next().unwrap_or("").to_string();
-    let path = parts.next().unwrap_or("").to_string();
-    let mut content_length = 0usize;
-    let mut h = ReqHead::default();
-    for l in lines {
-        let low = l.to_ascii_lowercase();
-        if let Some(v) = low.strip_prefix("content-length:") {
-            content_length = v.trim().parse().unwrap_or(0);
-        }
-        if let Some(v) = low.strip_prefix("authorization:") {
-            h.authorization = Some(v.trim().to_string());
-        }
-        if let Some(v) = low.strip_prefix("x-forwarded-for:") {
-            h.x_forwarded_for = Some(v.trim().to_string());
-        }
-        if let Some(v) = low.strip_prefix("x-forwarded-proto:") {
-            h.x_forwarded_proto = Some(v.trim().to_string());
-        }
-        if let Some(v) = low.strip_prefix("user-agent:") {
-            h.user_agent = Some(v.trim().to_string());
-        }
+/// Прежний вид `req_path`: MCP сам режет `?` (`route`, `serve_request`, `query_param`).
+fn path_with_query(raw: &hds_core::http_server::RawRequest) -> String {
+    if raw.query.is_empty() {
+        raw.path.clone()
+    } else {
+        format!("{}?{}", raw.path, raw.query)
     }
-    // M3 T4 (F8): тело сверх лимита — сразу 413. F4 (T0): дочитываем тело
-    // (в пределах cap), иначе закрытие с непрочитанным телом → RST.
-    if content_length > max_body {
-        let already = buf.len().saturating_sub(header_end + 4);
-        drain_body(stream, already, content_length);
-        return ReadOutcome::TooLarge;
-    }
-    let mut body = buf[header_end + 4..].to_vec();
-    while body.len() < content_length {
-        let n = match stream.read(&mut tmp) {
-            Ok(n) => n,
-            Err(_) => return ReadOutcome::Closed,
-        };
-        if n == 0 {
-            break;
-        }
-        body.extend_from_slice(&tmp[..n]);
-    }
-    body.truncate(content_length);
-    ReadOutcome::Ok(method, path, String::from_utf8_lossy(&body).into_owned(), h)
 }
 
 fn write_reply(stream: &mut TcpStream, reply: Reply) {
@@ -488,34 +421,15 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) {
 }
 
 /// `write_reply` с дополнительными заголовками (Retry-After и т.п.).
+///
+/// Запись ответа — общий код `hds_core::http_server` (V2-10); reason-фразы и
+/// порядок заголовков те же, что были здесь.
 fn write_reply_with(
     stream: &mut TcpStream,
     (status, ctype, body): Reply,
     extra: &[(&str, String)],
 ) {
-    let reason = match status {
-        200 => "OK",
-        202 => "Accepted",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        404 => "Not Found",
-        413 => "Payload Too Large",
-        429 => "Too Many Requests",
-        503 => "Service Unavailable",
-        _ => "OK",
-    };
-    let mut resp = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
-         Connection: close\r\n",
-        body.len()
-    );
-    for (k, v) in extra {
-        resp.push_str(&format!("{k}: {v}\r\n"));
-    }
-    resp.push_str("\r\n");
-    resp.push_str(&body);
-    let _ = stream.write_all(resp.as_bytes());
-    let _ = stream.flush();
+    hds_core::http_server::write_reply_with(stream, (status, ctype, &body), extra);
 }
 
 /// Имя скрипта-бутстрапа, если путь запроса — `<mcp-path>/<client-install.ps1|sh>`
@@ -923,7 +837,7 @@ pub fn run_http_listener(listener: TcpListener, path: &str) -> Result<(), String
                     // закрытие сокета с непрочитанными данными даёт RST — клиент
                     // не получает 503.
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                    let _ = read_request(&mut stream, max_body);
+                    let _ = hds_core::http_server::read_request(&mut stream, max_body);
                     write_reply_with(
                         &mut stream,
                         (
@@ -948,8 +862,8 @@ pub fn run_http_listener(listener: TcpListener, path: &str) -> Result<(), String
                 conns.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 std::thread::spawn(move || {
                     let _dec = ConnGuard(&conns);
-                    match read_request(&mut stream, max_body) {
-                        ReadOutcome::TooLarge => {
+                    match hds_core::http_server::read_request(&mut stream, max_body) {
+                        Err(ReadError::TooLarge) => {
                             // T4: тело больше лимита — 413 (F8).
                             write_reply(
                                 &mut stream,
@@ -963,7 +877,9 @@ pub fn run_http_listener(listener: TcpListener, path: &str) -> Result<(), String
                                 ),
                             );
                         }
-                        ReadOutcome::Ok(m, p, b, head) => {
+                        Ok(raw) => {
+                            let head = head_from(&raw);
+                            let p = path_with_query(&raw);
                             let ctx = ServeCtx {
                                 mp: &mp,
                                 env: &env,
@@ -972,9 +888,17 @@ pub fn run_http_listener(listener: TcpListener, path: &str) -> Result<(), String
                                 queue: queue.as_ref(),
                                 read_timeout,
                             };
-                            serve_request(&mut stream, &m, &p, &b, head, &peer, &ctx);
+                            serve_request(
+                                &mut stream,
+                                &raw.method,
+                                &p,
+                                &raw.body,
+                                head,
+                                &peer,
+                                &ctx,
+                            );
                         }
-                        ReadOutcome::Closed => {}
+                        Err(ReadError::Closed) => {}
                     }
                 });
             }
