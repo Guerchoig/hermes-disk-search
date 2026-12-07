@@ -14,7 +14,6 @@
 
 pub mod autotranscribe;
 pub mod chunker;
-pub mod diag;
 pub mod embed;
 pub mod hash;
 pub mod heartbeat;

@@ -1,0 +1,25 @@
+# hds-diag — диагностика окружения (`hds check`, `/api/diagnostics`). Вынесена из
+# `hds-index` (V2-14): индексный слой не должен зависеть от `hds-agent`/`hds-anonymize`
+# только ради диагностики.
+[package]
+name = "hds-diag"
+description = "Диагностика окружения: БД, корни, роли LLM/GPU, транскрибация, анонимизация, зона агента"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hds-core = { path = "../hds-core" }
+hds-index = { path = "../hds-index" }
+hds-agent = { path = "../hds-agent" }
+hds-anonymize = { path = "../hds-anonymize" }
+hds-transcribe = { path = "../hds-transcribe" }
+hds-diarize = { path = "../hds-diarize" }
+hds-extract = { path = "../hds-extract" }
+# V2-14: `BaseDirs` (каталог моделей в `%APPDATA%`) — `transcribe.rs:46`. В плане
+# фазы этот крейт не был учтён, но он уже в `[workspace.dependencies]` и ничего
+# нового в `Cargo.lock` не добавляет.
+directories.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+rusqlite.workspace = true

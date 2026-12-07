@@ -5,7 +5,7 @@
 # Cargo.lock, свои версии крейтов и они не должны тянуть зависимости продукта.
 [workspace]
 resolver = "2"
-members = ["crates/hds-platform", "crates/hds-core", "crates/hds-extract", "crates/hds-transcribe", "crates/hds-anonymize", "crates/hds-index", "crates/hds-llama", "crates/hds-cli", "crates/hds-clip", "crates/hds-diarize", "crates/hds-ort", "crates/hds-search", "crates/hds-mcp", "crates/hds-ui", "crates/hds-agent", "crates/hds-app"]
+members = ["crates/hds-platform", "crates/hds-core", "crates/hds-extract", "crates/hds-transcribe", "crates/hds-anonymize", "crates/hds-index", "crates/hds-diag", "crates/hds-llama", "crates/hds-cli", "crates/hds-clip", "crates/hds-diarize", "crates/hds-ort", "crates/hds-search", "crates/hds-mcp", "crates/hds-ui", "crates/hds-agent", "crates/hds-app"]
 exclude = ["tools/parity/spikes"]
 
 [workspace.package]

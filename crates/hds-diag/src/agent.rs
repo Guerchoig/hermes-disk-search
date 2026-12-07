@@ -769,7 +769,7 @@ pub(super) fn agent_sync_check(root: &Path, selected: &[&agent_projects::Project
     for p in selected {
         let state = root.join(&p.id).join("agent-state");
         let lock = state.join("sync.lock");
-        if lock.is_file() && !crate::watch::lock_is_stale(&lock) {
+        if lock.is_file() && !hds_index::watch::lock_is_stale(&lock) {
             running += 1;
             notes.push(format!("{}: демон работает (sync.lock)", p.id));
         } else if lock.is_file() {

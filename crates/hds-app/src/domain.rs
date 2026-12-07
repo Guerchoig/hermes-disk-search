@@ -16,8 +16,9 @@
 //! минимум, который интерфейсам действительно нужен.
 
 pub use hds_index::autotranscribe::{append_queue, job_for, AutoTranscribeConfig, FileMeta};
-pub use hds_index::diag::{run_checks, Check};
-pub use hds_index::embed::split_base;
+// V2-14: диагностика вынесена из `hds-index` в отдельный крейт `hds-diag`.
+pub use hds_core::embed::split_base;
+pub use hds_diag::{run_checks, Check};
 pub use hds_index::kinds::{kind_of, kind_of_path};
 pub use hds_index::pipeline::implicit_excludes;
 pub use hds_index::transcribe::{

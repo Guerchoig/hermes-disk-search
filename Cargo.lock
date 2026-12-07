@@ -624,6 +624,7 @@ dependencies = [
  "hds-agent",
  "hds-anonymize",
  "hds-core",
+ "hds-diag",
  "hds-extract",
  "hds-index",
  "hds-search",
@@ -642,6 +643,7 @@ dependencies = [
  "hds-app",
  "hds-clip",
  "hds-core",
+ "hds-diag",
  "hds-diarize",
  "hds-extract",
  "hds-index",
@@ -692,6 +694,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-diag"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "hds-agent",
+ "hds-anonymize",
+ "hds-core",
+ "hds-diarize",
+ "hds-extract",
+ "hds-index",
+ "hds-transcribe",
+ "rusqlite",
+ "serde_json",
+ "serde_yaml",
+]
+
+[[package]]
 name = "hds-diarize"
 version = "0.1.0"
 dependencies = [
@@ -717,8 +736,6 @@ dependencies = [
  "blake2",
  "directories",
  "flate2",
- "hds-agent",
- "hds-anonymize",
  "hds-clip",
  "hds-core",
  "hds-diarize",

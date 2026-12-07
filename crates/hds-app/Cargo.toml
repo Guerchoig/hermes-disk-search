@@ -14,6 +14,9 @@ rust-version.workspace = true
 [dependencies]
 hds-core = { path = "../hds-core" }
 hds-index = { path = "../hds-index" }
+# V2-14: `domain::run_checks`/`Check` — диагностика окружения (`hds check`,
+# `/api/diagnostics`); из `hds-index` вынесена в отдельный крейт.
+hds-diag = { path = "../hds-diag" }
 hds-search = { path = "../hds-search" }
 hds-extract = { path = "../hds-extract" }
 # Шаг 17 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): вкладка «Агент» целиком

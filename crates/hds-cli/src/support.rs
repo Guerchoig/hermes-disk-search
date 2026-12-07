@@ -18,9 +18,10 @@ use hds_index::{Embedder, Sidecar};
 // workspace); реэкспорт сохраняет прежний путь `hds_cli::support::…`.
 pub use hds_core::timefmt::{fmt_local_datetime, now_epoch};
 
-// Проверки окружения переехали в `hds-index::diag` (общий код с веб-интерфейсом);
-// реэкспорт сохраняет прежний путь `hds_cli::support::…` (тесты, подкоманды).
-pub use hds_index::diag::{
+// Проверки окружения вынесены из `hds-index` в отдельный крейт `hds-diag` (V2-14 —
+// общий код с веб-интерфейсом); реэкспорт сохраняет прежний путь
+// `hds_cli::support::…` (тесты, подкоманды).
+pub use hds_diag::{
     norm_path, probe_role, props_context, resolve_model, role_addr, runtime_dir, tesseract_ready,
     which, Probe, PROBE_TIMEOUT,
 };

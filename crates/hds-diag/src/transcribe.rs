@@ -14,7 +14,7 @@ use hds_core::config::{self, dig, Config};
 use hds_core::tools;
 use serde_json::Value;
 
-use crate::{pipeline, walk};
+use hds_index::{pipeline, walk};
 
 use super::{size_mb, Check};
 
@@ -225,7 +225,7 @@ pub fn diarization_summary(cfg: &Config) -> DiarSummary {
         },
     };
 
-    let nemotron_model = crate::autotranscribe::nemotron_model_for(cfg);
+    let nemotron_model = hds_index::autotranscribe::nemotron_model_for(cfg);
     // F5 (M2): сначала выбираем backend, потом (и только если он nemotron3 или
     // режим «авто») проверяем модель. При `off`/`sortformer` 400 МБ не читаются.
     let mut auto_result: Option<std::result::Result<(), String>> = None;
@@ -303,7 +303,7 @@ pub fn diarization_summary(cfg: &Config) -> DiarSummary {
         chunk_min,
         nemotron_model,
         nemotron,
-        sortformer_model: crate::autotranscribe::diarization_model_for(cfg),
+        sortformer_model: hds_index::autotranscribe::diarization_model_for(cfg),
         ffmpeg: ffmpeg_exe(cfg).is_some(),
         warnings,
     }
@@ -347,7 +347,7 @@ pub fn check_diarization(cfg: &Config) -> Check {
 /// F2 (B2): что **клиент** автотранскрибации попросит у хоста телом
 /// `/internal/transcribe`.
 ///
-/// `requested` — [`crate::transcribe::TranscribeConfig::requested_backend`]:
+/// `requested` — [`hds_index::transcribe::TranscribeConfig::requested_backend`]:
 /// `Some` только когда ключ `auto_transcribe.diarization_backend` задан явно.
 /// `None` (ключа нет) → `None`: поле не отправляется, backend выберет хост по
 /// `diarization.backend` → авто (решения №3/№10).
@@ -358,8 +358,8 @@ pub fn check_diarization(cfg: &Config) -> Check {
 pub fn requested_backend_check(cfg: &Config, requested: Option<&str>) -> Option<Check> {
     requested_backend_check_with(
         requested,
-        crate::autotranscribe::nemotron_model_for(cfg).as_deref(),
-        crate::autotranscribe::diarization_model_for(cfg).as_deref(),
+        hds_index::autotranscribe::nemotron_model_for(cfg).as_deref(),
+        hds_index::autotranscribe::diarization_model_for(cfg).as_deref(),
     )
 }
 
@@ -463,7 +463,7 @@ pub(super) fn requested_backend_check_with(
 /// Рядом с хостовой строкой это даёт `hds check` полную картину: конфиг хоста —
 /// и фактический запрос конвейера.
 pub fn requested_backend_of(cfg: &Config) -> Option<String> {
-    crate::transcribe::TranscribeConfig::from_auto_transcribe(cfg)
+    hds_index::transcribe::TranscribeConfig::from_auto_transcribe(cfg)
         .requested_backend()
         .map(|s| s.to_string())
 }
@@ -912,7 +912,7 @@ pub fn check_transcribe_daemon() -> Check {
         .ok()
         .and_then(|s| s.trim().parse::<u32>().ok());
     match pid {
-        Some(p) if crate::watch::pid_alive(p) => {
+        Some(p) if hds_index::watch::pid_alive(p) => {
             Check::new("transcribe-daemon", "ok", "демон transcribe запущен (один)")
                 .msg(format!("PID {p} жив (transcribe.lock)"))
         }

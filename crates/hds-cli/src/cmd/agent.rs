@@ -609,7 +609,7 @@ fn cmd_check(cfg: &Config, args: &[String]) -> i32 {
         }
         None => None,
     };
-    let checks = hds_index::diag::check_agent_for(cfg, project.as_deref());
+    let checks = hds_diag::check_agent_for(cfg, project.as_deref());
     let ok = !checks.iter().any(|c| c.status == "fail");
     if json {
         println!(

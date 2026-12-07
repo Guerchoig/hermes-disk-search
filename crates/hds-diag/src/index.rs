@@ -16,7 +16,7 @@ use hds_core::{db, http, EMB_CONTEXT};
 use hds_extract::discover_python;
 use serde_json::Value;
 
-use crate::Sidecar;
+use hds_index::Sidecar;
 
 use super::{Check, DIAG_WORKER_IDLE, PROBE_TIMEOUT};
 
@@ -704,7 +704,7 @@ pub(super) fn check_rerank(cfg: &Config) -> Option<Check> {
     if !enabled {
         return None;
     }
-    let ok = crate::embed::split_base(&url)
+    let ok = hds_core::embed::split_base(&url)
         .ok()
         .map(|(host, port, _)| {
             http::request(&host, port, "GET", "/health", &[], None, PROBE_TIMEOUT)

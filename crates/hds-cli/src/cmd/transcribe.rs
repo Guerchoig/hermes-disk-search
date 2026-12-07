@@ -82,8 +82,8 @@ fn cmd_transcribe_watch_dry_run() -> i32 {
             return 1;
         }
     };
-    let dirs = hds_index::diag::check_auto_transcribe_dirs(&cfg);
-    let dia = hds_index::diag::check_diarization(&cfg);
+    let dirs = hds_diag::check_auto_transcribe_dirs(&cfg);
+    let dia = hds_diag::check_diarization(&cfg);
     let mut fail = false;
     for c in [&dirs, &dia] {
         println!("[{}] {}: {}", c.status, c.title, c.msg);
@@ -96,7 +96,7 @@ fn cmd_transcribe_watch_dry_run() -> i32 {
     // хостовый конфиг, а клиент всегда слал `nemotron3` — `--dry-run` был «зелёным»
     // на конфиге, который задание гарантированно ломало.
     let requested = at.transcribe.requested_backend();
-    match hds_index::diag::requested_backend_check(&cfg, requested) {
+    match hds_diag::requested_backend_check(&cfg, requested) {
         Some(c) => {
             println!("[{}] {}: {}", c.status, c.title, c.msg);
             if c.status == "fail" {

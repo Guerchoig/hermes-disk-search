@@ -1,12 +1,12 @@
 //! Тесты чистых частей `check` (без сети): БД и корни.
 //!
-//! Логика проверок живёт в `hds-index::diag` (общий код с веб-интерфейсом).
+//! Логика проверок живёт в `hds-diag` (общий код с веб-интерфейсом).
 
 mod common;
 
 use common::TempDir;
 use hds_core::config::load_from;
-use hds_index::diag::{check_db, check_roots};
+use hds_diag::{check_db, check_roots};
 
 #[test]
 fn check_db_ok_on_temp_db() {

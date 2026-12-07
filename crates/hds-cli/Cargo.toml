@@ -13,6 +13,9 @@ rust-version.workspace = true
 [dependencies]
 hds-core = { path = "../hds-core" }
 hds-index = { path = "../hds-index" }
+# V2-14: пункты `hds check`/`agent check`/`transcribe-check` — диагностика
+# окружения; из `hds-index` вынесена в отдельный крейт.
+hds-diag = { path = "../hds-diag" }
 hds-extract = { path = "../hds-extract" }
 # P1: `transcribe-check` (probe Python-стека) — типизированный клиент воркера.
 hds-transcribe = { path = "../hds-transcribe" }
