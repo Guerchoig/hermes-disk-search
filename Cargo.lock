@@ -765,6 +765,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-platform"
+version = "0.1.0"
+
+[[package]]
 name = "hds-search"
 version = "0.1.0"
 dependencies = [

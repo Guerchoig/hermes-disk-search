@@ -1,0 +1,9 @@
+# hds-platform — платформенный лист: каталог состояния ОС и процессы (FFI).
+# Зависимостей нет намеренно: крейт нужен и hds-core, и hds-llama
+# (последний сознательно не зависит от hds-core).
+[package]
+name = "hds-platform"
+description = "Платформенный лист: каталог состояния ОС, живость и завершение процессов"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
