@@ -469,7 +469,11 @@ cargo test -p hds-mcp --test http_socket --test queue_socket --test quota_socket
 git grep -n 'fn drain_body' -- crates        # только hds-core
 git grep -n 'enum ReadOutcome' -- crates     # пусто
 git grep -n 'fn read_request' -- crates      # hds-core + hds-llama (свой клиент/сервер, вне плана)
-git grep -n 'Connection: close' -- crates    # hds-core (+ hds-llama)
+git grep -n 'Connection: close' -- crates    # hds-core + ручные заголовки потоков:
+                                             #   hds-ui/agent.rs (SSE), hds-mcp::serve_file_bytes (файл),
+                                             #   hds-llama, hds-anonymize/lease.rs, тесты.
+                                             # write_reply_with их не заменяет: ни SSE, ни поток
+                                             # файла через него не отдать (свой набор заголовков).
 git grep -n -F '8 * 1024 * 1024' -- crates   # только hds-core (у hds-llama свой MAX_BODY = 32 MiB, другой API)
 git grep -n 'to_ascii_lowercase' -- crates/hds-mcp/src/http.rs   # только head_from
 (Get-Content crates/hds-mcp/src/http.rs).Count                   # ≈1230 (было 1305)
@@ -534,5 +538,37 @@ git grep -n 'to_ascii_lowercase' -- crates/hds-mcp/src/http.rs   # только 
 Следствие для реализации: в V2-11 `headers_from` понижает **только** `authorization`
 (`Origin`, `Last-Event-ID`, `x-forwarded-*` — как пришли). В V2-10 `head_from` продолжает понижать
 все четыре значения (историческое поведение MCP).
+
+---
+
+## 9. Итог исполнения (07.12.2026)
+
+| Шаг | Коммит | Что сделано |
+|---|---|---|
+| V2-9 | `8cadc07c` | `crates/hds-core/src/http_server.rs` (299 строк с 7 тестами), `pub mod` + реэкспорт |
+| V2-10 | `f1f73819` | `hds-mcp/src/http.rs`: −117/+49, `head_from` (lower-case значений), `path_with_query`, обёртки `write_reply*` |
+| V2-11 | `1b3511ef` | `hds-ui/src/lib.rs`: −144/+51, `headers_from` (lower-case `authorization`), обёртки `write_reply*`; 2521 → 2428 строк |
+| тест | `30845444` | `ui_auth`: `Bearer <ТОКЕН-КАПСОМ>` через сокет → 200 (закрепляет §8) |
+
+Диф кода фазы: 5 файлов, **+410 / −263**.
+
+Что сошлось с планом и что уточнилось по факту:
+
+1. **Всё тронулось ровно там, где предсказано** — `route`/`route_full`/`serve_request` не менялись
+   (склейка `path?query` в MCP и раздельные `path`/`query` в UI сработали как задумано).
+2. **`read_request` обёртки не понадобились**: в обоих адаптерах по 2 вызова — они зовут
+   `hds_core::http_server::read_request` напрямую, поэтому критерий «`fn read_request` — только ядро
+   (+ свой в `hds-llama`)» выполняется буквально. Обёртками остались только `write_reply`/`write_reply_with`
+   (9 вызовов в UI, 4 в MCP).
+3. **Критерий `Connection: close` уточнён**: кроме ядра строка есть у ручных потоковых ответов —
+   SSE (`hds-ui/src/agent.rs`), отдача файла (`hds-mcp::serve_file_bytes`), клиент `hds-core::http`,
+   `hds-anonymize::lease`, `hds-llama`. Через `write_reply_with` они не сводятся: у SSE и файла свой
+   набор заголовков и потоковая запись.
+4. **`202 Accepted`** в общий список добавлен; в `hds-ui` статус 202 не встречается — поведение UI
+   не изменилось (подтверждено grep по `crates/hds-ui/src`).
+5. **Смоук заменён сокет-тестами** (эквивалент): `ui_auth_socket_parses_authorization` (Bearer капсом → 200),
+   `ui_too_large_body_reaches_client_with_413`, `ui_over_conn_limit_reaches_client_with_503`,
+   MCP `http_socket`/`queue_socket`/`quota_socket`/`auth_http`, агентские SSE-тесты — все на реальных
+   сокетах через те же `run_http_listener`. Бинари не пересобирались, процессов не останавливали.
 
 
