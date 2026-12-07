@@ -50,6 +50,13 @@ jobs:
         # в джобе test-rust-windows: они проверяют пути C:\… и на Linux падают.
         run: cargo check --workspace --all-targets
 
+      - name: Server profile check (no desktop features)
+        # V2-1 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): серверная поставка
+        # собирается как `--no-default-features --features server,anonymize`
+        # (`installers/build_rust_release.ps1:59`), но CI её не собирал —
+        # cfg-ошибки серверного профиля ловились только руками.
+        run: cargo check -p hds-cli --no-default-features --features server,anonymize
+
   # ---------- Rust tests on the shipped platform (Windows) -------------------
   test-rust-windows:
     runs-on: windows-latest
@@ -73,6 +80,17 @@ jobs:
         run: |
           npm --prefix sidecar/hds_agent ci
           npm --prefix sidecar/hds_agent run build
+
+      - name: Server profile check (no desktop features)
+        # V2-1: тот же серверный профиль, что и в ubuntu-джобе, но на поставляемой
+        # платформе (Windows — единственная, `rust.yml:5`).
+        run: cargo check -p hds-cli --no-default-features --features server,anonymize
+
+      - name: Server-only routes (agent absent)
+        # V2-1: `hds-ui/tests/server_routes.rs` («в серверной сборке
+        # `/api/agent/*` = 404») компилируется только при `server` без `desktop`
+        # и в CI до этого шага не исполнялся вовсе.
+        run: cargo test -p hds-ui --no-default-features --features server --test server_routes
 
       - name: Rust tests (Windows)
         run: cargo test --workspace
