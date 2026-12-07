@@ -90,29 +90,13 @@ pub fn repo_root() -> PathBuf {
     clean_path(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
 }
 
-/// Системный каталог состояния (server-профиль, M2 T2) — зеркально
-/// `hds_core::config::system_state_dir` (hds-llama от hds-core не зависит):
-/// Windows — `%ProgramData%\hermes-disk-search`, macOS —
-/// `/Library/Application Support/hermes-disk-search`.
+/// Системный каталог состояния (server-профиль, M2 T2).
+///
+/// V2-7 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): реализация одна —
+/// `hds_platform::paths` (копия в `hds_core::config` теперь тоже обёртка),
+/// `hds-llama` по-прежнему не зависит от `hds-core`.
 pub fn system_state_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("ProgramData")
-            .filter(|v| !v.is_empty())
-            .map(|v| PathBuf::from(v).join("hermes-disk-search"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Some(
-            PathBuf::from("/Library")
-                .join("Application Support")
-                .join("hermes-disk-search"),
-        )
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        None
-    }
+    hds_platform::paths::system_state_dir()
 }
 
 /// data-корень файлов состояния резидента (pid/лог/heartbeat, M2 T2):

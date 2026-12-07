@@ -10,6 +10,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# V2-7 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): `system_state_dir`
+# (каталог состояния server-профиля) — единственная реализация в листе.
+hds-platform = { path = "../hds-platform" }
 rusqlite.workspace = true
 sqlite-vec.workspace = true
 serde.workspace = true

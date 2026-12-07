@@ -212,31 +212,21 @@ pub fn db_abs_path(cfg: &Config) -> PathBuf {
 }
 
 /// Имя системного каталога состояния (`PLAN_M2_SERVER_PROFILE.md` §3.2).
-pub const STATE_DIR_NAME: &str = "hermes-disk-search";
+///
+/// V2-7 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): реализация одна —
+/// `hds_platform::paths`; путь `hds_core::config::{system_state_dir, STATE_DIR_NAME}`
+/// сохранён реэкспортом.
+pub use hds_platform::paths::STATE_DIR_NAME;
 
 /// Системный каталог состояния для server-профиля:
 /// Windows — `%ProgramData%\hermes-disk-search`, macOS —
 /// `/Library/Application Support/hermes-disk-search`. На прочих платформах —
 /// `None` (desktop-поведение).
+///
+/// Единая реализация — `hds_platform::paths` (V2-7): вторая копия в
+/// `hds-llama/src/host/mod.rs` была «страховкой» (`hds-ui/tests/state_dir_parity.rs`).
 pub fn system_state_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("ProgramData")
-            .filter(|v| !v.is_empty())
-            .map(|v| PathBuf::from(v).join(STATE_DIR_NAME))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Some(
-            PathBuf::from("/Library")
-                .join("Application Support")
-                .join(STATE_DIR_NAME),
-        )
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        None
-    }
+    hds_platform::paths::system_state_dir()
 }
 
 /// Каталог состояния (M2 T2): где живут `index.db`, `data/` (`access.yaml`,
