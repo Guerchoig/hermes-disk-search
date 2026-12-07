@@ -173,26 +173,9 @@ fn pid_is_ours(pid: u32, expected: &str) -> bool {
     }
 }
 
-/// Жив ли процесс (Windows — `tasklist`, иначе `kill -0`).
+/// Жив ли процесс (V2-6: единственная реализация — `hds_platform::process`).
 fn pid_alive(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}")])
-            .creation_flags(0x0800_0000)
-            .output();
-        out.map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
-            .unwrap_or(false)
-    }
-    #[cfg(not(windows))]
-    {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
+    hds_platform::process::pid_alive(pid)
 }
 
 /// Остановить инстанс: kill — только если PID живой И это наш процесс
@@ -220,20 +203,8 @@ fn stop_instance() -> i32 {
 }
 
 fn kill_pid(pid: u32) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000)
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .status();
-    }
+    // V2-6: завершение (`taskkill /T /F` / `kill -9`) — в `hds_platform::process`.
+    let _ = hds_platform::process::terminate(pid);
 }
 
 /// Запуск detached-инстанса (`<current_exe> mcp --http …`).

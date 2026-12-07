@@ -31,6 +31,9 @@ hds-mcp = { path = "../hds-mcp" }
 # (см. `[features]` ниже), поэтому default-фичи `hds-ui` здесь сняты: иначе серверная
 # сборка CLI всё равно тянула бы desktop-UI.
 hds-ui = { path = "../hds-ui", default-features = false }
+# V2-6 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): `hds mcp-http
+# start|stop|status` проверяет/убивает PID через лист `hds-platform`.
+hds-platform = { path = "../hds-platform" }
 rusqlite.workspace = true
 serde_json.workspace = true
 # `hds config init`: разбор/валидация отрендеренного серверного конфига

@@ -400,50 +400,20 @@ fn resident_owner_pid(path: &std::path::Path) -> Option<u32> {
     Some(pid)
 }
 
-#[cfg(windows)]
+/// Жив ли процесс.
+///
+/// V2-6 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): реализация одна на
+/// workspace — `hds_platform::process::pid_alive` (`OpenProcess` +
+/// `GetExitCodeProcess`), поэтому `hds-ui` остаётся без `unsafe` и без `tasklist`.
 fn process_alive(pid: u32) -> bool {
-    // Без unsafe: hds-ui объявлен `#![forbid(unsafe_code)]`, поэтому живость
-    // процесса проверяем `tasklist`'ом (вызов один на клик «Перезапустить» —
-    // скорость некритична; PID в CSV-выводе во втором поле, в кавычках).
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")))
-        .unwrap_or(false)
+    hds_platform::process::pid_alive(pid)
 }
 
-/// Вне Windows — «лучше перестраховаться» (как в `hds_llama::resident`).
-#[cfg(not(windows))]
-fn process_alive(_pid: u32) -> bool {
-    true
-}
-
-/// Принудительно завершить процесс резидента (`taskkill /F /T`) — как
+/// Принудительно завершить процесс резидента (`taskkill /T /F`) — как
 /// `llm_host stop --force`. `false` — не удалось (пусть пользователь действует
 /// вручную).
 fn terminate_process(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/F", "/T"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-    #[cfg(not(windows))]
-    {
-        std::process::Command::new("kill")
-            .args(["-9", &pid.to_string()])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
+    hds_platform::process::terminate(pid)
 }
 
 // --- Демон индексации (`hds watch`): статус и управление из UI -------------------

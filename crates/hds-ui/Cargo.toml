@@ -22,6 +22,10 @@ hds-app = { path = "../hds-app" }
 # не зависит; выключение снимает и её, и маршруты `/api/anonymize/*`.
 hds-anonymize = { path = "../hds-anonymize", optional = true }
 hds-llama = { path = "../hds-llama" }
+# V2-6 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): живость/завершение
+# процесса резидента — единственная реализация в `hds-platform`
+# (`hds-ui` остаётся под `#![forbid(unsafe_code)]`).
+hds-platform = { path = "../hds-platform" }
 walkdir.workspace = true
 serde_yaml.workspace = true
 rusqlite.workspace = true
