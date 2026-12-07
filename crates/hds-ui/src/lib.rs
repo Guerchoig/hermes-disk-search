@@ -32,7 +32,6 @@ pub mod transcribe;
 pub mod tree;
 pub mod user;
 
-use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Mutex, OnceLock};
 
@@ -1848,147 +1847,48 @@ fn ui_login(body: &str, access_path: Option<&std::path::Path>, client_ip: &str) 
     )
 }
 
-/// Исход чтения запроса (M3 T4): тело сверх лимита — `413` без чтения тела.
-#[allow(clippy::large_enum_variant)]
-enum ReadOutcome {
-    Ok(String, String, String, ReqHeaders, String),
-    /// Content-Length выше `http.max_body_kb` — ответить 413.
-    TooLarge,
-    /// Соединение закрыто/ошибка чтения — молча.
-    Closed,
-}
-
-/// Дочитать (и отбросить) тело запроса после заголовков — перед отказом.
+/// Заголовки запроса из общего разбора (`hds_core::http_server`, V2-11).
 ///
-/// F4 (T0): ответ и закрытие сокета с непрочитанным телом даёт RST (в буфере
-/// приёма остались данные) — клиент видит «connection reset» вместо кода.
-fn drain_body(stream: &mut TcpStream, already: usize, content_length: usize) {
-    const CAP: usize = 8 * 1024 * 1024;
-    let mut remaining = content_length.min(CAP).saturating_sub(already);
-    let mut tmp = [0u8; 8192];
-    while remaining > 0 {
-        let want = remaining.min(tmp.len());
-        match stream.read(&mut tmp[..want]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => remaining -= n,
-        }
-    }
-}
-
-/// Читать один HTTP/1.1-запрос: `(метод, путь, query, заголовки, тело)`.
-fn read_request(stream: &mut TcpStream, max_body: usize) -> ReadOutcome {
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
-    let header_end = loop {
-        let n = match stream.read(&mut tmp) {
-            Ok(n) => n,
-            Err(_) => return ReadOutcome::Closed,
-        };
-        if n == 0 {
-            return ReadOutcome::Closed;
-        }
-        buf.extend_from_slice(&tmp[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
-        }
-        if buf.len() > 1 << 20 {
-            return ReadOutcome::Closed;
-        }
-    };
-    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
-    let mut lines = head.split("\r\n");
-    let mut parts = lines.next().unwrap_or("").split_whitespace();
-    let method = parts.next().unwrap_or("").to_string();
-    let target = parts.next().unwrap_or("").to_string();
-    let (path, query) = match target.split_once('?') {
-        Some((p, q)) => (p.to_string(), q.to_string()),
-        None => (target, String::new()),
-    };
+/// Значение `Authorization` понижается: токен регистронезависим на обоих серверах
+/// (решение владельца 07.12.2026; до фазы B UI принимал только точный регистр —
+/// `Bearer ABCDEF…` давал 401). Прочие значения — как пришли: `Origin` (CSRF),
+/// `Last-Event-ID` (курсор SSE) и `x-forwarded-*` не нормализуем.
+fn headers_from(raw: &hds_core::http_server::RawRequest) -> ReqHeaders {
     let mut h = ReqHeaders::default();
-    let mut content_length = 0usize;
-    for l in lines {
-        if let Some((k, v)) = l.split_once(':') {
-            let key = k.trim().to_ascii_lowercase();
-            let val = v.trim().to_string();
-            match key.as_str() {
-                "origin" => h.origin = Some(val),
-                "content-type" => h.content_type = Some(val),
-                "x-hds-ui" => h.x_hds_ui = Some(val),
-                // T0 (M2): без этого гейт (`middleware::auth::auth_gate`) не видел
-                // токен — server-режим отдавал 401 даже с валидным Bearer
-                // (ловится только сокет-тестом).
-                "authorization" => h.authorization = Some(val),
-                // M3 T1: forwarded-заголовки reverse-proxy (доверие — trusted_proxy).
-                "x-forwarded-for" => h.x_forwarded_for = Some(val),
-                "x-forwarded-proto" => h.x_forwarded_proto = Some(val),
-                "content-length" => content_length = val.parse().unwrap_or(0),
-                // A5.3: поток SSE (`Accept`) и переподключение (`Last-Event-ID`).
-                "accept" => h.accept = Some(val),
-                "last-event-id" => h.last_event_id = Some(val),
-                _ => {}
-            }
+    for (k, v) in &raw.headers {
+        match k.as_str() {
+            "origin" => h.origin = Some(v.clone()),
+            "content-type" => h.content_type = Some(v.clone()),
+            "x-hds-ui" => h.x_hds_ui = Some(v.clone()),
+            // T0 (M2): без этого гейт (`middleware::auth::auth_gate`) не видел
+            // токен — server-режим отдавал 401 даже с валидным Bearer
+            // (ловится только сокет-тестом).
+            "authorization" => h.authorization = Some(v.trim().to_ascii_lowercase()),
+            // M3 T1: forwarded-заголовки reverse-proxy (доверие — trusted_proxy).
+            "x-forwarded-for" => h.x_forwarded_for = Some(v.clone()),
+            "x-forwarded-proto" => h.x_forwarded_proto = Some(v.clone()),
+            // A5.3: поток SSE (`Accept`) и переподключение (`Last-Event-ID`).
+            "accept" => h.accept = Some(v.clone()),
+            "last-event-id" => h.last_event_id = Some(v.clone()),
+            _ => {}
         }
     }
-    // M3 T4 (F8): тело сверх лимита — сразу 413. F4 (T0): дочитываем тело
-    // (в пределах cap), иначе закрытие с непрочитанным телом → RST.
-    if content_length > max_body {
-        let already = buf.len().saturating_sub(header_end + 4);
-        drain_body(stream, already, content_length);
-        return ReadOutcome::TooLarge;
-    }
-    let mut body = buf[header_end + 4..].to_vec();
-    while body.len() < content_length {
-        let n = match stream.read(&mut tmp) {
-            Ok(n) => n,
-            Err(_) => return ReadOutcome::Closed,
-        };
-        if n == 0 {
-            break;
-        }
-        body.extend_from_slice(&tmp[..n]);
-    }
-    body.truncate(content_length);
-    ReadOutcome::Ok(
-        method,
-        path,
-        query,
-        h,
-        String::from_utf8_lossy(&body).into_owned(),
-    )
+    h
 }
 
 fn write_reply(stream: &mut TcpStream, reply: Reply) {
-    write_reply_with(stream, reply, &[]);
+    let (status, ctype, body) = reply;
+    hds_core::http_server::write_reply_with(stream, (status, ctype, &body), &[]);
 }
 
 /// `write_reply` с дополнительными заголовками (Retry-After и т.п.).
-fn write_reply_with(
-    stream: &mut TcpStream,
-    (status, ctype, body): Reply,
-    extra: &[(&str, String)],
-) {
-    let reason = match status {
-        200 => "OK",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        404 => "Not Found",
-        413 => "Payload Too Large",
-        429 => "Too Many Requests",
-        503 => "Service Unavailable",
-        _ => "OK",
-    };
-    let mut resp = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
-         Connection: close\r\n",
-        body.len()
-    );
-    for (k, v) in extra {
-        resp.push_str(&format!("{k}: {v}\r\n"));
-    }
-    resp.push_str("\r\n");
-    resp.push_str(&body);
-    let _ = stream.write_all(resp.as_bytes());
-    let _ = stream.flush();
+///
+/// Запись ответа — общий код `hds_core::http_server` (V2-11): reason-фразы,
+/// `Content-Type`/`Content-Length`/`Connection: close` и порядок заголовков те же,
+/// что были здесь (у MCP в общий список добавлен `202 Accepted`, у UI он не встречается).
+fn write_reply_with(stream: &mut TcpStream, reply: Reply, extra: &[(&str, String)]) {
+    let (status, ctype, body) = reply;
+    hds_core::http_server::write_reply_with(stream, (status, ctype, &body), extra);
 }
 
 /// Запустить веб-интерфейс (блокирующе).
@@ -2033,7 +1933,7 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                     // F4 (T0): дочитываем запрос (короткий таймаут) перед отказом —
                     // иначе клиент получит RST вместо 503.
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                    let _ = read_request(&mut stream, max_body);
+                    let _ = hds_core::http_server::read_request(&mut stream, max_body);
                     write_reply_with(
                         &mut stream,
                         (
@@ -2055,8 +1955,8 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                 conns.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 std::thread::spawn(move || {
                     let _dec = ConnGuard(&conns2);
-                    match read_request(&mut stream, max_body) {
-                        ReadOutcome::TooLarge => {
+                    match hds_core::http_server::read_request(&mut stream, max_body) {
+                        Err(hds_core::http_server::ReadError::TooLarge) => {
                             // M3 T4 (F8): тело больше лимита — 413.
                             write_reply(
                                 &mut stream,
@@ -2070,13 +1970,20 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                                 ),
                             );
                         }
-                        ReadOutcome::Ok(m, p, q, mut h, b) => {
+                        Ok(raw) => {
+                            let mut h = headers_from(&raw);
                             // Реальный клиент: remote_addr, за доверенным прокси — XFF.
                             h.client_ip = Some(hds_core::net::real_client_ip(
                                 &peer,
                                 h.x_forwarded_for.as_deref(),
                                 trusted,
                             ));
+                            let (m, p, q, b) = (
+                                raw.method.as_str(),
+                                raw.path.as_str(),
+                                raw.query.as_str(),
+                                raw.body.as_str(),
+                            );
                             // A5.3: поток SSE идёт мимо `route_full` — там всегда
                             // `Content-Length` (грабля §6 п.1). Гейты поэтому
                             // вызываются вручную: без них в server-профиле поток
@@ -2086,7 +1993,7 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                             // сборке маршрута нет вовсе — запрос уйдёт в `route_full`
                             // и получит 404.
                             #[cfg(all(feature = "desktop", not(feature = "server")))]
-                            let sse_path = ui_strip_prefix(&p);
+                            let sse_path = ui_strip_prefix(p);
                             #[cfg(all(feature = "desktop", not(feature = "server")))]
                             if m == "GET"
                                 && sse_path == "/api/agent/events"
@@ -2096,9 +2003,9 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                                     middleware::auth::GateScope::Admin,
                                     &h,
                                     None,
-                                    &m,
-                                    &p,
-                                    &q,
+                                    m,
+                                    p,
+                                    q,
                                 ) {
                                     write_reply(&mut stream, reply);
                                     return;
@@ -2110,7 +2017,7 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                                         return;
                                     }
                                 };
-                                let project = qp(&q, "project").unwrap_or_default();
+                                let project = qp(q, "project").unwrap_or_default();
                                 if project.trim().is_empty() {
                                     write_reply(
                                         &mut stream,
@@ -2118,7 +2025,7 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                                     );
                                     return;
                                 }
-                                let after = agent::stream_after(&h, &q);
+                                let after = agent::stream_after(&h, q);
                                 agent::stream_events(&mut stream, &cfg, project.trim(), after);
                                 return;
                             }
@@ -2152,10 +2059,10 @@ pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
                             }
                             write_reply(
                                 &mut stream,
-                                route_full(&m, &p, &q, &h, &b, None, limits.as_deref()),
+                                route_full(m, p, q, &h, b, None, limits.as_deref()),
                             );
                         }
-                        ReadOutcome::Closed => {}
+                        Err(hds_core::http_server::ReadError::Closed) => {}
                     }
                 });
             }
