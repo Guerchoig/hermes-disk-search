@@ -48,6 +48,13 @@ pub fn stamp_local(ts: f64) -> String {
     format!("{y:04}{m:02}{d:02}-{hh:02}{mm:02}{ss:02}")
 }
 
+/// UTC-метка ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` (порт `hds-ui::iso_now`): потребитель —
+/// `current.json.switched_at` (читается только человеком, формат нигде не парсится).
+pub fn iso_utc(secs: u64) -> String {
+    let (y, m, d, hh, mm, ss) = civil_from_epoch(secs as i64);
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+}
+
 /// Смещение локального времени от UTC (секунды), округлённое до минуты.
 #[cfg(windows)]
 fn local_offset_secs() -> i64 {
@@ -127,6 +134,12 @@ mod tests {
         assert_eq!(civil_from_epoch(86_400), (1970, 1, 2, 0, 0, 0));
         // 2026-11-20 12:34:56 UTC
         assert_eq!(civil_from_epoch(1_795_178_096), (2026, 11, 20, 12, 34, 56));
+    }
+
+    #[test]
+    fn iso_utc_is_utc_with_z() {
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_utc(1_700_000_000), "2023-11-14T22:13:20Z");
     }
 
     #[test]
