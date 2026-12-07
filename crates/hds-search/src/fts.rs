@@ -6,7 +6,7 @@
 //! Лемматизатору токен метки не отдаётся: морфологии в нём нет.
 
 use hds_core::labels::split_labels;
-use hds_index::Lemmatizer;
+use hds_core::Lemmatizer;
 use rusqlite::Connection;
 
 /// `TOKEN_RE = [\w]{2,}` (Unicode): последовательности ≥2 «словных» символов.

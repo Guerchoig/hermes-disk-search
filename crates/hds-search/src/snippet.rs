@@ -3,7 +3,7 @@
 //! Позиции — в **символах** (Python `str` = code points), поэтому работаем через
 //! `Vec<char>`; нижний регистр для поиска токена (как `.lower()`).
 
-use hds_index::Lemmatizer;
+use hds_core::Lemmatizer;
 
 use crate::fts::{find_tokens, lemmatize_token};
 

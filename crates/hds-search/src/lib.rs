@@ -3,8 +3,8 @@
 //! слияние **RRF**; сниппет с границами предложений.
 //!
 //! Зависимости только по HTTP/через воркер, как в конвейере: эмбеддинги — фасад
-//! (`hds-index::Embedder`), лемматизация токенов — Python-воркер
-//! (`hds_index::Lemmatizer`), CLIP — `hds_clip::shared`. Ошибки ветвей глушатся
+//! (`hds_core::Embedder`), лемматизация токенов — Python-воркер
+//! (`hds_core::Lemmatizer`), CLIP — `hds_clip::shared`. Ошибки ветвей глушатся
 //! (как Python): поиск не должен падать из-за недоступной роли.
 
 pub mod fts;
@@ -15,7 +15,7 @@ pub mod snippet;
 use std::collections::HashMap;
 
 use hds_core::config::{dig, Config, TypedConfig};
-use hds_index::{vector_blob, Embedder, Lemmatizer};
+use hds_core::{vector_blob, Embedder, Lemmatizer};
 use rusqlite::Connection;
 
 pub use fts::{find_tokens, fts_query, fts_search_ids, fts_tokens, lemmatize_token};

@@ -56,7 +56,7 @@ pub fn rerank_results(
                 .unwrap_or(15.0),
         ),
     };
-    let (host, port, prefix) = hds_index::embed::split_base(&base).ok()?;
+    let (host, port, prefix) = hds_core::embed::split_base(&base).ok()?;
     let path = format!("{prefix}/rerank");
     let payload = json!({
         "model": model,

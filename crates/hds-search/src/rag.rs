@@ -4,7 +4,7 @@
 
 use hds_core::config::{dig, Config, TypedConfig};
 use hds_core::http;
-use hds_index::{Embedder, Lemmatizer};
+use hds_core::{Embedder, Lemmatizer};
 use rusqlite::Connection;
 use serde_json::json;
 
