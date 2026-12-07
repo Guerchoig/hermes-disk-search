@@ -115,13 +115,10 @@ pub fn login(env: &AuthEnv, login: &str, password: &str) -> Result<(String, i64,
 /// * admin — без фильтра (видит всё);
 /// * обычный пользователь — `Some(его проекты)`; **пустой список = не видит
 ///   ничего** (поиск трактует `Some(пусто)` как «ничего не выдать»).
-pub fn project_filter(auth: Option<&AuthCtx>) -> Option<Vec<String>> {
-    match auth {
-        None => None,
-        Some(a) if a.admin => None,
-        Some(a) => Some(a.projects.clone()),
-    }
-}
+///
+/// Реализация одна на workspace — `hds_core::access::project_filter` (V2-2);
+/// реэкспорт сохраняет публичный путь `hds_mcp::auth::project_filter`.
+pub use hds_core::access::project_filter;
 
 /// Admin-гейтинг управляющих инструментов (indexing): в server-режиме (авторизованный
 /// запрос) требуется `admin`; без авторизации (desktop/stdio) — разрешено как раньше.

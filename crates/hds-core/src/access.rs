@@ -277,6 +277,20 @@ pub fn authenticate(access: &Access, login: &str, password: &str) -> Option<Auth
     })
 }
 
+/// Фильтр проектов из токена: админ и desktop (нет авторизации) — без фильтра;
+/// обычный пользователь — только его проекты (пустой список = не видит ничего).
+///
+/// Единственная реализация на весь workspace (V2-2 плана
+/// `ARCHITECTURE_REFACTOR_PLAN_V2`): `hds-mcp::auth` реэкспортирует её, адаптеры
+/// (UI/MCP) не держат своих копий — политика «admin видит всё» живёт здесь.
+pub fn project_filter(auth: Option<&AuthCtx>) -> Option<Vec<String>> {
+    match auth {
+        None => None,
+        Some(a) if a.admin => None,
+        Some(a) => Some(a.projects.clone()),
+    }
+}
+
 /// Отозвать токен по хэшу; `true` — если найден и удалён.
 pub fn revoke_token(access: &mut Access, token_sha256: &str) -> bool {
     let before = access.tokens.len();
@@ -403,6 +417,36 @@ mod tests {
         assert!(authenticate(&acc, "nobody", "x").is_none());
         // disabled — вход запрещён.
         assert!(authenticate(&acc, "bob", "bob-pw").is_none());
+    }
+
+    #[test]
+    fn project_filter_admin_and_user_semantics() {
+        // Нет авторизации (desktop/stdio) → без фильтра.
+        assert_eq!(project_filter(None), None);
+        // Admin → без фильтра (видит всё).
+        let admin = AuthCtx {
+            user: "admin".into(),
+            admin: true,
+            projects: Vec::new(),
+        };
+        assert_eq!(project_filter(Some(&admin)), None);
+        // Обычный пользователь → только его проекты.
+        let alice = AuthCtx {
+            user: "alice".into(),
+            admin: false,
+            projects: vec!["P0001".into()],
+        };
+        assert_eq!(
+            project_filter(Some(&alice)),
+            Some(vec!["P0001".to_string()])
+        );
+        // Пустой список → Some(пусто): поиск не выдаст ничего.
+        let nobody = AuthCtx {
+            user: "nobody".into(),
+            admin: false,
+            projects: Vec::new(),
+        };
+        assert_eq!(project_filter(Some(&nobody)), Some(Vec::new()));
     }
 
     #[test]

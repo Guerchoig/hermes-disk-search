@@ -1357,16 +1357,6 @@ fn spawn_deferred_restart(role: &str) -> bool {
         .is_ok()
 }
 
-/// Фильтр проектов из токена (R4.3): админ/десктоп — без фильтра; обычный
-/// пользователь — только его проекты (**пустой список = не видит ничего**).
-fn project_filter(auth: Option<&hds_core::access::AuthCtx>) -> Option<Vec<String>> {
-    match auth {
-        None => None,
-        Some(a) if a.admin => None,
-        Some(a) => Some(a.projects.clone()),
-    }
-}
-
 /// Маршрутизация (чистая функция — тестируется без сокетов).
 ///
 /// `path` — без query; `query` — часть после `?`; `h` — заголовки; `body` — тело POST.
@@ -1540,7 +1530,8 @@ pub fn route_full(
                 let limit = qp(query, "limit").and_then(|v| v.parse().ok()).unwrap_or(8);
                 let kinds = qp(query, "kinds").unwrap_or_default();
                 // R4.3: выдача фильтруется проектами токена (пустой список = ничего).
-                let projects = project_filter(ctx.as_ref());
+                // Реализация одна на workspace — `hds_core::access` (V2-2).
+                let projects = hds_core::access::project_filter(ctx.as_ref());
                 json_ok(search_json(&q, limit, &kinds, projects.as_deref()))
             }
             ("GET", "/api/ask") => {
