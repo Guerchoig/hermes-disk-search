@@ -12,7 +12,9 @@
 >
 > **Дата:** 2026-12-03 · ветка `agent-privacy-zone` · после шагов 1–5 плана;
 > дополнено после шага 9 (B-3…B-5 — замечания из
-> [`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6)
+> [`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6);
+> дополнено 2026-12-07 после фазы A плана V2 (B-6…B-9 — находки при исполнении
+> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md))
 
 ## Сводка
 
@@ -23,6 +25,10 @@
 | [B-3](#b-3--убрать-вкладку-агент-из-html-серверной-сборки) | Вкладка «Агент» в `page::PAGE` при `feature = "server"` | шаг 9 убрал маршруты и модули агента, но HTML с вкладкой и её JS остаётся в серверной сборке | средний: `page::PAGE` — публичная константа и контракт UI-тестов | 1–2 ч | P3 |
 | [B-4](#b-4--проброс-фич-desktop-и-server-в-hds-cli-и-установщики) | Проброс `desktop`/`server` в `hds-cli` и установщики | `hds-cli` берёт `hds-ui` с default-фичами: серверный бинарь всё ещё тянет desktop-UI | средний: релизные установщики и `.ps1` (только ASCII) | 1–2 ч | P2 |
 | [B-5](#b-5--необязательные-desktop-зависимости-hds-ui) | `hds-agent` (и позже `hds-anonymize`) — optional в `hds-ui` | без этого серверная поставка всё равно компилирует агентские крейты как транзитивные | низкий: чистый `Cargo.toml`, поведение не меняется | 0,5–1 ч | P3 |
+| [B-6](#b-6--db_moveservice-завершение-процесса-через-hds_platform) | `db_move` / `service` → `hds_platform::process` | после фазы A (V2-5/V2-6) остались пятая FFI-копия `terminate` и прямой `taskkill` вне листа | средний: у `db-move` мягкое завершение (SIGTERM) — контракт освобождения БД | 1–2 ч | P3 |
+| [B-7](#b-7--обёртки-models_roots) | Убрать обёртки `models_roots` | реализации две обёртки над `hds_diarize::models_roots`; критерий V2-8 «одна реализация» станет буквальным | низкий: 3 места вызова, поведение не меняется | 0,5 ч | P3 |
+| [B-8](#b-8--resident_owner_pid-в-hds-ui) | `resident_owner_pid` в `hds-ui` — дубль `hds_llama::resident` | после V2-6 живость общая, но чтение pid-файла осталось скопированным | низкий: 12 строк механики; вынос в `hds-platform` расширяет зону листа | 0,5–1 ч | P3 |
+| [B-9](#b-9--programdata-каталоги-моделей) | `ProgramData`-каталоги моделей в одно место | пять независимых чтений `ProgramData` для «машинного» каталога моделей — расхождение уже возможно | средний: у `hds-anonymize`/`diag` свои приоритеты поиска | 2–3 ч | P3 |
 
 ---
 
@@ -450,8 +456,135 @@ cargo test  -p hds-ui --lib --test ui_core --test ui_user --test ui_auth
 
 ---
 
+## B-6 — `db_move`/`service`: завершение процесса через `hds_platform`
+
+**Зачем.** Фаза A плана V2 (V2-5, V2-6) свела «жив ли PID / убить процесс» в
+`hds_platform::process`, но `git grep -n -E 'OpenProcess|taskkill'` показывает
+ещё два исполняемых места вне листа — то есть дублирование закрыто не до конца,
+а §2.2 плана V2 требует «любой процесс-хелпер — только `hds-platform::process`».
+
+**Где.**
+
+| Файл | Строки | Что там |
+|---|---|---|
+| `crates/hds-cli/src/cmd/db_move.rs` | 275–302 | own FFI `terminate`: `OpenProcess(PROCESS_TERMINATE)` + `TerminateProcess`; POSIX — `kill(SIGTERM)` |
+| `crates/hds-cli/src/cmd/service.rs` | 270 | прямой `taskkill /PID … /T` для дочернего процесса службы |
+
+**Что учесть (до правки решить по семантике).** `hds_platform::process::terminate`
+— это `taskkill /T /F` / `kill -9` (жёстко, с деревом). `db_move` завершает
+`watch`, держащий БД, **мягким** `SIGTERM` и дерево не убивает; `service.rs` —
+`/T` **без** `/F`. Слепой перенос изменит поведение (`db-move` может не дать
+watcher'у снять lock). Варианты:
+
+1. добавить в `hds-platform` второй вход `terminate_soft(pid)` (`taskkill /T` без
+   `/F`; POSIX `SIGTERM`) и звать его из обоих мест;
+2. оставить как есть и записать в §2.2 плана V2 исключение — не рекомендуется,
+   лист перестанет быть единственной точкой.
+
+**Риски.** `db-move` — операция над боевой БД: тест `mcp_http_pid` её не покрывает,
+нужен ручной прогон `hds db-move` при живом `hds watch`.
+
+**Оценка:** 1–2 ч, **P3**.
+
+---
+
+## B-7 — обёртки `models_roots`
+
+**Зачем.** V2-8 свёл `models_roots` к `hds_diarize::models_roots`, но по скелету
+шага обёртки остались — теперь их две, и критерий §5 фазы A («`fn models_roots`
+только в `hds-diarize`») не выполняется буквально.
+
+**Где.**
+
+| Файл | Строка | Что там |
+|---|---|---|
+| `crates/hds-llama/src/host/roles.rs` | 524 | `pub(super) fn models_roots() -> Vec<PathBuf>` — обёртка (оставлена намеренно, чтобы не трогать вызовы 546/583) |
+| `crates/hds-index/src/autotranscribe.rs` | 655 | `fn models_roots()` — обёртка с W5 |
+
+**Что сделать.** Удалить обе обёртки, в местах вызова звать `hds_diarize::models_roots()`
+(`llama`: `default_whisper_model`, `default_diarization_model`; `index`:
+`default_diarization_model`). Перед правкой проверить `grep 'models_roots'` по
+тестам обоих крейтов — публичность `pub(super)` могла использоваться тестами
+модуля `host::roles`.
+
+**Риски.** Нулевые при зелёных тестах: единственное изменение — минус два
+прослоя, поведение то же (это уже доказано в V2-8).
+
+**Оценка:** 0,5 ч, **P3**. Критерий приёмки: `git grep -n 'fn models_roots' -- crates`
+даёт ровно одну строку (`crates/hds-diarize/src/sortformer.rs`).
+
+---
+
+## B-8 — `resident_owner_pid` в `hds-ui`
+
+**Зачем.** V2-6 свёл живость процесса (`process_alive`) к
+`hds_platform::process::pid_alive`, но обёртка «pid-файл + проверка живости»
+осталась скопированной: `hds-ui` держит свою копию `hds_llama::resident::owner_pid`.
+
+**Где.**
+
+| Файл | Строки | Что там |
+|---|---|---|
+| `crates/hds-ui/src/lib.rs` | 390–401 | `resident_owner_pid(path)`: 12 строк (чтение, `parse()`, `pid != 0`, `pid_alive`) |
+| `crates/hds-llama/src/resident.rs` | 158–185 | эталон: `read_pid` + `owner_pid` |
+
+**Что сделать.** Вариант (а), предпочтительный: вынести `read_pid`/`owner_pid` в
+`hds_platform` (чистая механика: файл + `pid_alive`, зависимостей не требует) и
+сделать обёртками оба потребителя. Вариант (б) — оставить копию и записать
+обоснование в комментарии: `hds-ui` не должен зависеть от `hds-llama` (§2.2
+разрешает `hds-ui → hds-llama` только в `src/llm_host.rs` и `src/chat_model.rs`),
+поэтому «просто позвать `hds_llama::resident`» нельзя.
+
+**Риски.** В варианте (а) `hds-platform` получит файловые операции — границы листа
+расширяются; это решение владельца (сейчас там только `paths` и `process`).
+
+**Оценка:** 0,5–1 ч, **P3**.
+
+---
+
+## B-9 — `ProgramData`-каталоги моделей
+
+**Зачем.** «Машинный» каталог `%ProgramData%\hermes-disk-search\models` собирается
+независимо в пяти местах. После фазы A `system_state_dir` живёт в
+`hds_platform::paths`, а эта его производная — ещё нет: расхождение порядка
+поиска моделей возможно и не будет поймано ни одним тестом (кроме
+`state_dir_parity`, который проверяет только `system_state_dir`).
+
+**Где (чтения `ProgramData` в коде, не в комментариях).**
+
+| Файл | Строка |
+|---|---|
+| `crates/hds-core/src/tools.rs` | 56 |
+| `crates/hds-diarize/src/sortformer.rs` | 186 (`models_roots` — эталон) |
+| `crates/hds-index/src/diag/transcribe.rs` | 511 |
+| `crates/hds-llama/src/diar.rs` | 436 |
+| `crates/hds-anonymize/src/settings.rs` | 42–100 (`machine_models_dir` и приоритет) |
+
+**Что сделать.** `hds_platform::paths::{machine_models_dir, models_roots}` (только
+`std`: `var_os("ProgramData")`, `STATE_DIR_NAME`, `/Library/Application Support`);
+`hds_diarize::models_roots` становится обёрткой над платформой; `hds-core/tools.rs`,
+`hds-index/diag/transcribe.rs`, `hds-llama/diar.rs`, `hds-anonymize/settings.rs`
+зовут её. Порядок поиска и состав кандидатов не менять — только источник.
+
+**Риски.** Средние: у `hds-anonymize` и `diag` свои приоритеты (venv, engine dir,
+`HDS_MODELS_DIR`) — трогаем **только** каталог моделей; контракты держат
+`hds-anonymize/tests/settings.rs:177` и `hds-cli/tests/install_server_parity.rs:306`.
+
+**Оценка:** 2–3 ч, **P3**.
+
+---
+
 ## Связанные записи (не дублируются здесь)
 
+* **Фаза A плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md)):
+  находки при исполнении — **B-6…B-9**; флейк `hds-core::queue::tests::grant_order`
+  вынесен в дефекты — **D-2** в
+  [`ARCHITECTURE_REFACTOR_DEFECTS.md`](ARCHITECTURE_REFACTOR_DEFECTS.md).
+  Сознательно не вошли отдельными записями: `crates/hds-llama/src/engine_dir.rs:13`
+  (`ENGINE_DIR_PARTS` с `OpenResearchTools` — это каталог движка, не `models_roots`;
+  сверить при фазе E, где меняется состав `hds-llama`) и
+  `crates/hds-app/src/process.rs:11` (собственный слой «чужие процессы»: разобрать
+  в фазе D, иначе рядом с `hds-platform` появится третий путь).
 * **Замечания шага 9** ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6,
   там же — проверки шага): вкладка «Агент» в HTML серверной сборки — **B-3**,
   проброс фич `desktop`/`server` в `hds-cli` и установщики — **B-4**,
