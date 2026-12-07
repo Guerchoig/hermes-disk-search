@@ -296,6 +296,21 @@ fn ui_auth_socket_parses_authorization() {
         "верхний регистр ключа: {resp:.200}"
     );
 
+    // V2-11: значение токена регистронезависимо (решение владельца 07.12.2026) —
+    // до фазы B `Bearer <ТОКЕН-КАПСОМ>` давал 401: значение сравнивалось как есть.
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    let req = format!(
+        "GET / HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer {}\r\nConnection: close\r\n\r\n",
+        token.to_uppercase()
+    );
+    s.write_all(req.as_bytes()).unwrap();
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).unwrap();
+    assert!(
+        resp.starts_with("HTTP/1.1 200"),
+        "верхний регистр значения токена: {resp:.200}"
+    );
+
     std::env::remove_var("HDS_ROOT");
     std::env::remove_var("HDS_CONFIG");
 }
