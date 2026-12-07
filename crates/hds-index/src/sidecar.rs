@@ -10,6 +10,9 @@
 //!   stdout библиотек → stderr, а **stdin подпроцессов → nul** (иначе они
 //!   наследуют протокольный pipe и блокируются);
 //! * выход по EOF — корректное завершение (0,07 с);
+//!
+//! V2-12: трейт `Lemmatizer` переехал в `hds_core::ports` (реэкспорт ниже),
+//! чтобы поиск (`hds-search`) не зависел от индексного слоя.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -32,10 +35,9 @@ impl<T: Extractor + ?Sized> Extractor for &T {
     }
 }
 
-/// Трейт лемматизации: тексты чанков → текст для `chunks_fts`.
-pub trait Lemmatizer: Send + Sync {
-    fn normalize_many(&self, texts: &[String]) -> Result<Vec<String>>;
-}
+/// Трейт лемматизации переехал в `hds_core::ports` (V2-12); прежний путь
+/// `hds_index::Lemmatizer`/`hds_index::sidecar::Lemmatizer` сохранён реэкспортом.
+pub use hds_core::ports::Lemmatizer;
 
 /// Заглушка лемматизации без pymorphy3: токены `[\\w]{2,}` через пробел
 /// (деградация без падения, как `hds/lemmatizer.py` при отсутствии словаря).

@@ -13,7 +13,11 @@
 //! * [`roots`] — корни индексации → проекты (M1, §3.1);
 //! * [`service`] — управление OS-службами (M7 T1, `PLAN_M7_UI_CONTROL.md` §3.1):
 //!   роли/имена, `sc_args`, LaunchDaemon-плейст, чтение состояния SCM/launchd,
-//!   управление через `sc.exe`/`launchctl` (общий код CLI ↔ UI).
+//!   управление через `sc.exe`/`launchctl` (общий код CLI ↔ UI);
+//! * [`embed`] — клиент эмбеддингов (фасад `llm-host`, V2-12: переехал из
+//!   `hds-index`, чтобы поиск не зависел от индексного слоя);
+//! * [`ports`] — трейт [`ports::Lemmatizer`] (V2-12): порт, общий для ядра и
+//!   `hds-index` (реализации — `TokenLemmatizer`, `Sidecar` — остаются там).
 //!
 //! Правило волны W2: Python-версия (`hds/db.py`, `hds/config.py`) — источник
 //! истины по поведению (`PLAN_W2_LLM_HOST.md` §5); расхождения допустимы только
@@ -28,11 +32,13 @@ pub mod client;
 pub mod cline;
 pub mod config;
 pub mod db;
+pub mod embed;
 pub mod error;
 pub mod http;
 pub mod http_server;
 pub mod labels;
 pub mod net;
+pub mod ports;
 pub mod queue;
 pub mod ratelimit;
 pub mod roots;
@@ -53,10 +59,12 @@ pub use config::{
     EMB_CONTEXT,
 };
 pub use db::{connect, has_vec, vec_ok, DbError, FileRow, Stats};
+pub use embed::{split_base, vector_blob, Embedder};
 pub use error::{CoreError, Result};
 pub use http_server::{drain_body, read_request, write_reply_with, RawRequest, ReadError};
 pub use labels::{fts_token, is_label, label_parts, normalize_labels, split_labels, LABEL_PATTERN};
 pub use net::{real_client_ip, request_scheme, trusted_proxy};
+pub use ports::Lemmatizer;
 pub use queue::{HeavyQueue, QueueConfig, QueuePolicy, QueueReject, QueueStats, QueueTicket};
 pub use roots::{
     agent_enabled, agent_root, agent_roots, default_project, effective_roots, is_agent_project,
