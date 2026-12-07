@@ -92,60 +92,12 @@ pub fn wait_stable(path: &Path, debounce: u64, max_wait: u64) -> bool {
 }
 
 /// Порт `_pid_alive` (Windows — `OpenProcess`, POSIX — `kill(pid, 0)`).
+///
+/// Реализация одна на workspace — `hds_platform::process::pid_alive` (V2-5).
+/// В Python `os.kill(pid, 0)` на Windows **убивает** процесс, поэтому порт
+/// сознательно не повторяет питоновский вызов, а спрашивает состояние.
 pub fn pid_alive(pid: u32) -> bool {
-    platform::alive(pid)
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::os::raw::c_void;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
-        fn GetExitCodeProcess(handle: *mut c_void, code: *mut u32) -> i32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-    }
-
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    const STILL_ACTIVE: u32 = 259;
-
-    /// Порт `_pid_alive` для Windows (безопасен: `os.kill(0)` в Python убивает!).
-    pub fn alive(pid: u32) -> bool {
-        if pid == 0 {
-            return false;
-        }
-        unsafe {
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return false;
-            }
-            let mut code: u32 = 0;
-            let ok = GetExitCodeProcess(h, &mut code);
-            CloseHandle(h);
-            ok != 0 && code == STILL_ACTIVE
-        }
-    }
-}
-
-#[cfg(unix)]
-mod platform {
-    extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
-
-    /// `kill(pid, 0)` — проверка существования процесса без сигнала.
-    pub fn alive(pid: u32) -> bool {
-        pid != 0 && unsafe { kill(pid as i32, 0) == 0 }
-    }
-}
-
-#[cfg(not(any(windows, unix)))]
-mod platform {
-    /// На прочих платформах считаем процесс живым (пессимистично, как в Python без psutil).
-    pub fn alive(_pid: u32) -> bool {
-        true
-    }
+    hds_platform::process::pid_alive(pid)
 }
 
 fn epoch_now() -> f64 {

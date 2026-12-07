@@ -10,6 +10,9 @@ rust-version.workspace = true
 
 [dependencies]
 hds-diarize = { path = "../hds-diarize" }
+# V2-5 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): живость/завершение
+# процесса — единственная реализация в листе `hds-platform` (FFI там же).
+hds-platform = { path = "../hds-platform" }
 libloading.workspace = true
 directories.workspace = true
 serde.workspace = true

@@ -26,6 +26,9 @@ hds-agent = { path = "../hds-agent" }
 # Новых внешних зависимостей не добавляет: `hds-diarize` уже в бинарях `hds`
 # (через `hds-ui → hds-llama`) и `llm_host` (PLAN_DIARIZATION_NEMOTRON.md W5).
 hds-diarize = { path = "../hds-diarize" }
+# V2-5 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): `pid_alive` (проверка
+# устаревшего `watch.lock`) — единственная реализация в `hds-platform`.
+hds-platform = { path = "../hds-platform" }
 # каталоги движка/моделей OpenResearchTools (как в hds-llama/hds-ui)
 directories.workspace = true
 rusqlite.workspace = true

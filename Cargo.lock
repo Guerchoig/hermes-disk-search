@@ -721,6 +721,7 @@ dependencies = [
  "hds-core",
  "hds-diarize",
  "hds-extract",
+ "hds-platform",
  "hds-transcribe",
  "hex",
  "rusqlite",
@@ -736,6 +737,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "hds-diarize",
+ "hds-platform",
  "libloading",
  "nvml-wrapper",
  "serde",
