@@ -14,7 +14,10 @@
 > дополнено после шага 9 (B-3…B-5 — замечания из
 > [`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6);
 > дополнено 2026-12-07 после фазы A плана V2 (B-6…B-9 — находки при исполнении
-> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md))
+> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md));
+> дополнено 2026-12-07 после фазы B плана V2 (B-10…B-11 — остатки ручной сборки
+> HTTP, найденные при исполнении
+> [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md))
 
 ## Сводка
 
@@ -29,6 +32,8 @@
 | [B-7](#b-7--обёртки-models_roots) | Убрать обёртки `models_roots` | реализации две обёртки над `hds_diarize::models_roots`; критерий V2-8 «одна реализация» станет буквальным | низкий: 3 места вызова, поведение не меняется | 0,5 ч | P3 |
 | [B-8](#b-8--resident_owner_pid-в-hds-ui) | `resident_owner_pid` в `hds-ui` — дубль `hds_llama::resident` | после V2-6 живость общая, но чтение pid-файла осталось скопированным | низкий: 12 строк механики; вынос в `hds-platform` расширяет зону листа | 0,5–1 ч | P3 |
 | [B-9](#b-9--programdata-каталоги-моделей) | `ProgramData`-каталоги моделей в одно место | пять независимых чтений `ProgramData` для «машинного» каталога моделей — расхождение уже возможно | средний: у `hds-anonymize`/`diag` свои приоритеты поиска | 2–3 ч | P3 |
+| [B-10](#b-10--write_head-для-потоковых-ответов-sse-файл) | `write_head` для потоковых ответов (SSE, файл) | после фазы B транспорт один, но status-line и заголовки для SSE и отдачи файла собираются руками | низкий: два места, оба — потоки; `write_reply_with` их не заменяет | 0,5–1 ч | P3 |
+| [B-11](#b-11--сборка-запроса-в-hds_corehttp-клиент) | Сборка запроса в `hds_core::http` (клиент) | `Connection: close`/`Host`/`Content-Length` собираются строкой в единственном клиенте | низкий: один файл, поведение задаётся тестами `request_url` | 0,5–1 ч | P3 |
 
 ---
 
@@ -574,8 +579,76 @@ watcher'у снять lock). Варианты:
 
 ---
 
+## B-10 — `write_head` для потоковых ответов (SSE, файл)
+
+**Зачем.** Фаза B свела обычный HTTP-ответ в `hds_core::http_server::write_reply_with`, но два
+ответа **потоковые** — через него они не проходят: у каждого свой набор заголовков и запись
+кусками. Status-line и заголовки собираются строками в двух местах, поэтому расхождение
+(например, забыть `X-Accel-Buffering: no` или `Content-Disposition`) ловится только живым
+браузером/клиентом.
+
+**Где.**
+
+| Файл | Строки | Что там |
+|---|---|---|
+| `crates/hds-ui/src/agent.rs` | 73–84 (`let head` — 76) | `stream_events`: `HTTP/1.1 200 OK` + `text/event-stream; charset=utf-8`, `Cache-Control: no-cache`, `Connection: close`, `X-Accel-Buffering: no`, затем `retry:` и поток событий |
+| `crates/hds-mcp/src/http.rs` | 458–495 (`let mut head` — 474) | `serve_file_bytes`: `HTTP/1.1 200 OK` + `Content-Type`, `Content-Length`, опционально `Content-Disposition: attachment`, затем файл блоками по 64 КБ |
+
+**Что сделать.** `hds_core::http_server::write_head<W: std::io::Write>(w: &mut W, (status, ctype): (u16, &str), extra: &[(&str, String)]) -> std::io::Result<()>`
+— только status-line и заголовки, без тела и без автоматического `Content-Length`
+(его добавляет вызывающий, если он нужен). `write_reply_with` выражается через `write_head`
+плюс тело. Наборы заголовков и их порядок не меняются.
+
+**Не входит.** Тестовые фейк-серверы, которые пишут ответы руками намеренно:
+`crates/hds-core/src/http.rs` (тест `request_url_posts_json_and_parses_reply`, стр. 318–323),
+`crates/hds-anonymize/src/lease.rs` (тест `acquire`, стр. 166), `hds-mcp/tests/*`,
+`hds-ui/tests/*` — их не трогаем.
+
+**Риски.** Низкие: два места, оба покрыты тестами (`agent_chat`/`agent_labels` — SSE,
+`client_package` — отдача файла). Ошибка направления записи видна сразу: поток перестанет
+доходить до клиента.
+
+**Оценка:** 0,5–1 ч, **P3**. Критерий: `git grep -n 'Connection: close' -- crates/hds-ui/src crates/hds-mcp/src`
+не находит ручных сборок ответа (кроме комментариев); `cargo test -p hds-ui -p hds-mcp` зелёный.
+
+---
+
+
+
+## B-11 — Сборка запроса в `hds_core::http` (клиент)
+
+**Зачем.** Серверный транспорт после фазы B один (`hds_core::http_server`), а клиентский
+собирает запрос строкой: `Host`, произвольные заголовки, `Content-Length`, `Connection: close`.
+Сейчас клиент единственный (пробы `hds mcp-http` уже ходят через `hds_core::http` — отдельного
+дубля нет), но запись головы повторяет серверную логику и разъедется, как только появится
+второй клиент.
+
+**Где.**
+
+| Файл | Строки | Что там |
+|---|---|---|
+| `crates/hds-core/src/http.rs` | 154–164 (в `request_stream`, зовут `request` 34 и `request_url` 105) | `{method} {path} HTTP/1.1`, `Host: {host}:{port}`, заголовки, `Content-Length`, `Connection: close`, тело |
+
+**Что сделать.** `hds_core::http_server::write_request_head<W: std::io::Write>(w: &mut W, method: &str, path: &str, host: &str, headers: &[(&str, &str)], body_len: Option<usize>) -> std::io::Result<()>`
+(дженерик по `Write` — в TLS-ветке пишут не в `TcpStream`, а в `tls_stream`), и `request_stream`
+зовёт его. Крейт остаётся без новых зависимостей; заголовки и их порядок — как сейчас.
+
+**Риски.** Средние: клиент обслуживает `chat.provider: remote` и `hds check`; контракт держат
+тест `request_url_posts_json_and_parses_reply` и живые проверки remote-провайдера. Порядок
+`Host` → пользовательские заголовки → `Content-Length` → `Connection` менять нельзя.
+
+**Оценка:** 0,5–1 ч, **P3**. Критерий: в `crates/hds-core/src/http.rs` не остаётся
+`format!("... HTTP/1.1")` в прод-коде (в тестовых фейках — остаётся).
+
+---
+
 ## Связанные записи (не дублируются здесь)
 
+* **Фаза B плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md)):
+  остатки ручной сборки HTTP, найденные при исполнении — **B-10** (потоковые ответы: SSE и файл)
+  и **B-11** (клиент). Проверено и в бэклог **не** вошло: `hds-cli/src/cmd/mcp_http.rs` уже
+  ходит через `hds_core::http` (отдельного клиента в пробах нет), `hds-llama/src/http.rs` —
+  свой клиент+сервер, вынесен из плана (§4).
 * **Фаза A плана V2** ([`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md)):
   находки при исполнении — **B-6…B-9**; флейк `hds-core::queue::tests::grant_order`
   вынесен в дефекты — **D-2** в
