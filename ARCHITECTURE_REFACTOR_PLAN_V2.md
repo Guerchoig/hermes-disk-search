@@ -541,6 +541,8 @@ crates/
 * **Проверка:** БП; `cargo test -p hds-llama` (все 9 файлов `tests/`).
 
 ### Фаза F — `hds-cli` и `hds-app`
+> **Детальный план с проверкой выполнимости по коду — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_F.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_F.md); при расхождении с этим разделом верен детальный файл.**
+> Главные находки: `agent_sync.rs` не использует `crate::` вовсе; `pub(crate) use` factories обязан стать `pub use`; входы `project add/rm` в CLI и UI расходятся (в DEFECTS, не унифицируем); внешний потребитель `hds-app::agent_service`/`agent_session` — один glob в `hds-ui`.
 
 #### V2-30. `agent_sync` → библиотечный модуль
 * **Цель:** демон зеркала доступен без CLI (UI/службы/тесты).
