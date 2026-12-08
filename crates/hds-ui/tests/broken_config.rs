@@ -67,6 +67,13 @@ fn handlers_keep_their_answers_when_config_is_unreadable() {
     assert_eq!(v["services"].as_array().unwrap().len(), 0, "{v}");
     assert!(v.get("error").is_none(), "{v}");
 
+    // POST /api/services: роль и действие проверяются ДО чтения конфига — 400 даже
+    // при битом YAML (комментарий к `services_action_json_with`, V2-25).
+    let (status, _, body) = hds_ui::services_action_json(r#"{"role":"zzz","action":"start"}"#);
+    assert_eq!(status, 400, "{body}");
+    let (status, _, body) = hds_ui::services_action_json(r#"{"role":"ui","action":"zzz"}"#);
+    assert_eq!(status, 400, "{body}");
+
     // GET /api/diagnostics: одна проверка `config` со статусом fail.
     let v = hds_ui::diagnostics_json();
     assert_eq!(v["ok"], false, "{v}");
