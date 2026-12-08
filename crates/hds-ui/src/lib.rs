@@ -39,7 +39,6 @@ pub mod transcribe;
 pub mod tree;
 pub mod user;
 
-use crate::llm_host::{llm_job_finish, llm_job_start};
 use hds_app::{IndexService, StartOutcome};
 use hds_core::config::{self, db_abs_path, dig, load, project_root, Config, TypedConfig};
 use hds_core::db;
@@ -61,11 +60,6 @@ pub use access::access_token_new;
 pub use router::{route, route_full, route_with_access};
 // V2-22: публичные пути `hds_ui::run_http` / `run_http_listener` сохраняются.
 pub use server::{run_http, run_http_listener};
-// V2-20/V2-21: пока `route_full` в `lib.rs` — берём перенесённое как `crate::access::*`.
-use crate::access::{
-    access_projects_json, access_token_revoke, access_user_add, access_user_del, access_user_grant,
-    access_user_passwd, access_users_json, ui_login,
-};
 
 /// Ответ маршрута: `(статус, content-type, тело)`.
 ///

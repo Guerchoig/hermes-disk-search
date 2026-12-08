@@ -6,17 +6,21 @@ use hds_core::config::load;
 use serde_json::{json, Value};
 
 use crate::{
-    access_projects_json, access_token_revoke, access_user_add, access_user_del, access_user_grant,
-    access_user_passwd, access_users_json, ask_json, body_list, chat_model_set_json, config_edit,
-    diagnostics_json_with, index_action, json_ok, llm_host_restart, llm_job_finish, llm_job_json,
-    llm_job_start, middleware, page, qp, search_json, status_json, transcribe, tree, ui_login,
-    user, watch_json, watch_status, Reply, ReqHeaders,
+    ask_json, body_list, config_edit, diagnostics_json_with, index_action, json_ok, middleware,
+    page, qp, search_json, status_json, transcribe, tree, user, Reply, ReqHeaders,
 };
 
-// V2-24/V2-25: обработчики с готовым конфигом берутся из своих модулей.
-use crate::access::access_token_new_with;
-use crate::chat_model::chat_model_json_with;
-use crate::daemons::{cline_sync_json_with, mcp_http_action_with, mcp_http_status_with};
+// Обработчики берутся из своих модулей напрямую (не через корень крейта):
+// зависимости роутера видны в одном месте (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §2 п.5).
+use crate::access::{
+    access_projects_json, access_token_new_with, access_token_revoke, access_user_add,
+    access_user_del, access_user_grant, access_user_passwd, access_users_json, ui_login,
+};
+use crate::chat_model::{chat_model_json_with, chat_model_set_json};
+use crate::daemons::{
+    cline_sync_json_with, mcp_http_action_with, mcp_http_status_with, watch_json, watch_status,
+};
+use crate::llm_host::{llm_host_restart, llm_job_finish, llm_job_json, llm_job_start};
 use crate::services::{services_action_json_with, services_json_with};
 
 #[cfg(feature = "anonymize")]

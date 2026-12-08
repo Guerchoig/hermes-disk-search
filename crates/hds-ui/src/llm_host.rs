@@ -180,12 +180,11 @@ pub fn llm_host_restart() -> Value {
         }
     };
     // M2 T2: pid-файл резидента — в каталоге состояния (server — ProgramData).
-    let pid_file = {
-        let cfg = load().unwrap_or(serde_yaml::Value::Null);
-        hds_core::config::state_dir(&cfg)
-            .join("data")
-            .join("llm-host.pid")
-    };
+    // Конфиг уже прочитан выше: второй `load()` подряд (до цикла ожидания) ничего
+    // не добавлял — контроль фазы D, `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §9.
+    let pid_file = hds_core::config::state_dir(&cfg)
+        .join("data")
+        .join("llm-host.pid");
 
     // 1. Остановка, если резидент отвечает (или остался pid-файл).
     llm_progress("остановка", "прошу резидента завершиться (/internal/stop)");
