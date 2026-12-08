@@ -163,11 +163,11 @@ crates/
                   демона зеркала из hds-cli
   hds-ui/         тонкий HTTP-адаптер: server.rs, router.rs, routes/*, + llm_host.rs (ЕДИНСТВЕННАЯ точка, где
                   разрешён hds-llama; второй — chat_model.rs), daemons.rs, services.rs, access_routes.rs;
-                  lib.rs ≤ 400 LOC (типы Reply/ReqHeaders, фасад pub use)
+                  lib.rs 379 LOC — факт после фазы D (типы Reply/ReqHeaders, фасад pub use)
   hds-mcp/        тонкий MCP-адаптер на core::http_server
   hds-cli/        композиционный корень: разбор argv + печать; без демонов и без бизнес-логики
   hds-llama/      хост LLM: lib + 1 бинарь `llm_host`; facade/ — каталог модулей
-  hds-llama-tools/ НОВЫЙ (не поставляется): 14 бинарей проб/диагностики
+  hds-llama-tools/ НОВЫЙ (не поставляется): 12 бинарей проб/диагностики (по уточнению фазы E)
 ```
 
 ### 2.2 Правила зависимостей (допустимо / запрещено)
@@ -329,6 +329,8 @@ crates/
 * **Проверка:** БП; `cargo test -p hds-llama`; `git grep -n 'fn models_roots' -- crates` → только `hds-diarize`.
 
 ### Фаза B — общий HTTP-сервер
+> **Исполнена (декабрь 2026). Детали, факты и отклонения — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_B.md).**
+
 
 #### V2-9. `hds_core::http_server` (без потребителей)
 * **Цель:** общий разбор/запись HTTP-запроса.
@@ -358,6 +360,8 @@ crates/
 * **Проверка:** БП [S]; `cargo test -p hds-ui`.
 
 ### Фаза C — разрыв зависимостей `search → index` и выделение диагностики
+> **Исполнена (декабрь 2026). Детали, факты и отклонения — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_C.md).**
+
 
 #### V2-12. `Embedder` и трейт `Lemmatizer` переезжают в `hds-core`
 * **Цель:** убрать причину зависимости `hds-search → hds-index`.
@@ -396,6 +400,9 @@ crates/
   `cargo tree -p hds-index -e normal --prefix none | Select-String 'hds-(agent|anonymize)'` → пусто.
 
 ### Фаза D — декомпозиция `hds-ui/src/lib.rs`
+> **Исполнена и принята архитектором (08.12.2026): `lib.rs` 2428 → 379 строк, 7 модулей. Детали, отклонения и контроль — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md) (§4, §9).**
+> Строки «`\bload\(\)` ≤ 5» в V2-25 и «`lib.rs` ≤ 400» в §2.1 заменены фактом: критерий «обработчики не читают конфиг сами» по файлам (§5.3 файла фазы D, 27 → 19 чтений).
+
 
 > Общий приём для V2-15…V2-25: создать `crates/hds-ui/src/<модуль>.rs`, вырезать указанные функции (имя функции —
 > главный ориентир), в `lib.rs` добавить `mod <модуль>;` и `pub use`/`use crate::<модуль>::{…}` для всего, что
@@ -490,6 +497,9 @@ crates/
   `access.rs::ui_login`, `middleware/auth.rs`); `cargo test -p hds-ui`.
 
 ### Фаза E — `hds-llama`
+> **План уточнён по коду — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md); при расхождении с этим разделом верен детальный файл.**
+> Главные поправки: бинареев **15** (3 необъявлены — нужен `git mv`); в `hds-llama-tools` **12**, не 14 (`llm_host_status` и `llm_host_facade` удаляются); ссылки на пробы есть; границы `facade.rs` уточнены (`Usage`, `unix_now`); добавлен шаг **E0** (пин путей).
+
 
 #### V2-26. Пробы → `hds-llama-tools`
 * **Цель:** убрать 10 проб из дефолтной сборки `-p hds-llama` и из поставки.
