@@ -1,8 +1,9 @@
 //! Системный каталог состояния для server-профиля (`PLAN_M2_SERVER_PROFILE.md` §3.2).
 //!
 //! Перенесено дословно из `hds-core/src/config/mod.rs` (V2-7): копия жила и в
-//! `hds-llama/src/host/mod.rs` («страховка» — тест `hds-ui/tests/state_dir_parity.rs`),
-//! теперь реализация одна, а оба крейта держат только обёртки.
+//! `hds-llama/src/host/mod.rs`; теперь реализация одна, а оба крейта держат только
+//! обёртки (прежний «страховочный» тест сверки копий стал тавтологией и удалён —
+//! `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §9).
 
 use std::path::PathBuf;
 

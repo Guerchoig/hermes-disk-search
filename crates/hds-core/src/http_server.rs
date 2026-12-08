@@ -143,9 +143,12 @@ pub fn write_reply_with(
         202 => "Accepted",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         413 => "Payload Too Large",
         429 => "Too Many Requests",
+        500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "OK",
     };
@@ -281,6 +284,27 @@ mod tests {
         );
         assert!(resp.contains("Content-Length: 2\r\n"), "ответ: {resp}");
         assert!(resp.contains("Retry-After: 2\r\n"), "ответ: {resp}");
+    }
+
+    /// Коды, которые реально отдают UI/MCP (403 — гейт, 409 — конфликт, 500 — сбой):
+    /// фраза статус-строки должна соответствовать коду, а не быть «OK» (контроль
+    /// фазы D, `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §9).
+    #[test]
+    fn write_reply_reason_matches_code() {
+        for (code, reason) in [
+            (403u16, "Forbidden"),
+            (409, "Conflict"),
+            (500, "Internal Server Error"),
+        ] {
+            let (mut client, rx) = with_server(move |s| {
+                write_reply_with(s, (code, "application/json", "{}"), &[]);
+            });
+            let mut resp = String::new();
+            client.read_to_string(&mut resp).unwrap();
+            let _ = rx.recv();
+            let want = format!("HTTP/1.1 {code} {reason}\r\n");
+            assert!(resp.starts_with(&want), "ответ: {resp}");
+        }
     }
 
     #[test]

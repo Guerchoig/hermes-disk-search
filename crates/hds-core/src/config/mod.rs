@@ -224,7 +224,7 @@ pub use hds_platform::paths::STATE_DIR_NAME;
 /// `None` (desktop-поведение).
 ///
 /// Единая реализация — `hds_platform::paths` (V2-7): вторая копия в
-/// `hds-llama/src/host/mod.rs` была «страховкой» (`hds-ui/tests/state_dir_parity.rs`).
+/// `hds-llama/src/host/mod.rs` теперь тоже обёртка над ней.
 pub fn system_state_dir() -> Option<PathBuf> {
     hds_platform::paths::system_state_dir()
 }
