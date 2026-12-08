@@ -27,8 +27,8 @@
 //!
 //! Разделение намеренное: решения (что вытеснить, что влезает) живут в
 //! `dispatch`/`budget`/`registry` и проверяются тестами без GPU, а здесь —
-//! сборка живой машины и её уборка. Бины (`llm_host`, `llm_host_facade`,
-//! `llm_host_status`) остаются тонкими: разбор argv + вызов этого модуля.
+//! сборка живой машины и её уборка. Бинарь `llm_host` остаётся тонким: разбор
+//! argv + вызов этого модуля.
 
 mod facade;
 mod lifecycle;
@@ -296,7 +296,7 @@ impl HostConfig {
 }
 
 /// Аргументы локального отчёта — «что происходит с GPU/ролями прямо сейчас»,
-/// без резидентного процесса. Это то, что делает `llm_host_status`, а также
+/// без резидентного процесса. Это то, что делает `llm_host status --local`, а также
 /// `llm_host status`, если резидент не отвечает.
 pub struct LocalStatusArgs {
     pub config: PathBuf,
@@ -336,7 +336,7 @@ pub struct LocalStatus {
 }
 
 impl LocalStatus {
-    /// Человеческие строки для консоли (`llm_host_status`, `llm_host status`).
+    /// Человеческие строки для консоли (`llm_host status --local`, `llm_host status`).
     pub fn lines(&self) -> Vec<String> {
         let mut out = self.report.lines();
         if let Some(line) = &self.target_line {

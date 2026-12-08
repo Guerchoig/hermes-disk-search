@@ -24,22 +24,10 @@ nvml-wrapper.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
-[[bin]]
-name = "llm_host_plan"
-path = "src/bin/llm_host_plan.rs"
-
-[[bin]]
-name = "llm_host_status"
-path = "src/bin/llm_host_status.rs"
-
-[[bin]]
-name = "llm_host_dispatch"
-path = "src/bin/llm_host_dispatch.rs"
-
-[[bin]]
-name = "llm_host_facade"
-path = "src/bin/llm_host_facade.rs"
-
+# Единственный боевой бинарь крейта (E, `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md` §4
+# V2-27): пробы и вспомогательные `llm_host_plan`/`llm_host_dispatch` — в
+# `hds-llama-tools`; `llm_host_status`/`llm_host_facade` удалены как дубли
+# `llm_host status --local` и `llm_host run --no-residency --no-log`.
 [[bin]]
 name = "llm_host"
 path = "src/bin/llm_host.rs"

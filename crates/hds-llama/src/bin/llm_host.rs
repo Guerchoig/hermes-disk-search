@@ -63,7 +63,7 @@ fn usage() -> String {
      флаги: [--config FILE] [--runtime DIR] [--engine-dir DIR] [--host HOST] [--port N]\n\
      \x20      [--port-base N] [--ngl N] [--thinking off|on|auto] [--dispatcher on|off]\n\
      \x20      [--hold SEC] [--json FILE] [--local] [--no-engine] [--baseline-used-mib N]\n\
-     \x20      [--no-residency] [--no-log] [--no-internal]\n\
+     \x20      [--nvml-index N] [--no-residency] [--no-log] [--no-internal]\n\
      \x20      [--force]  # stop: завершить резидент по pid-файлу, если HTTP/движок завис"
         .to_string()
 }
@@ -136,6 +136,15 @@ fn parse_args() -> std::result::Result<Args, String> {
                         .map_err(|e| format!("--baseline-used-mib: {e}"))?,
                 )
             }
+            "--nvml-index" => {
+                host.nvml_index = take("--nvml-index")?
+                    .parse()
+                    .map_err(|e| format!("--nvml-index: {e}"))?
+            }
+            // E (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md` §2 п.4): флаг был объявлен в
+            // справке, но не разбирался (`exit 2`). Единственное отличие от удалённого
+            // `llm_host_facade`, который выставлял `host.internal = false`. Умолчание — `true`.
+            "--no-internal" => host.internal = false,
             "--no-residency" => {
                 // только pid-файл: лог — отдельная ручка (`--no-log`), иначе порядок
                 // флагов решал бы, будет ли лог (грабля, поймана `arb_scenarios.py`)
@@ -259,7 +268,7 @@ fn candidate_urls(args: &Args, cfg: &config::LlmHostConfig, host_addr: &str) -> 
 ///
 /// Резидент — источник истины (он владеет инстансами), но при выключенном хосте
 /// пользователь всё равно должен увидеть состояние: тогда считаем локально тем же
-/// кодом, что и `llm_host_status` (общий `host::local_status`).
+/// кодом, что и `host::local_status` (бывший бинарь `llm_host_status`, E §2 п.5).
 fn cmd_status(args: &Args) -> Result<()> {
     let cfg = config::load(&args.host.config)?;
     let host_addr = args.host.host.clone().unwrap_or_else(|| cfg.host.clone());

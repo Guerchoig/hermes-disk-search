@@ -124,7 +124,7 @@ pub struct LlmHostConfig {
     pub warnings: Vec<String>,
     /// Нарушения контракта §3.5 (fail-fast с числами): повторное назначение
     /// индексной роли, дубликаты портов и т.п. Непустой список = конфиг
-    /// запускать нельзя (`Host::start`/`llm_host_plan` отказываются с текстом).
+    /// запускать нельзя (`Host::start`/`hds-llama-tools`: `llm_host_plan` отказываются с текстом).
     pub errors: Vec<String>,
 }
 

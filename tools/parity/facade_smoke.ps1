@@ -1,8 +1,8 @@
 # tools/parity/facade_smoke.ps1 -- live check of the llm-host facade (A5).
 #
-# Starts `llm_host_facade` on ALTERNATIVE ports (8020-8022 by default) with the chat
-# model on CPU (`--ngl 0`), so it does not take VRAM from the Python-version roles and
-# does not steal ports 8010-8012 they listen on.
+# Starts `llm_host run` (one-off: no pid file, no log) on ALTERNATIVE ports (8020-8022
+# by default) with the chat model on CPU (`--ngl 0`), so it does not take VRAM from the
+# Python-version roles and does not steal ports 8010-8012 they listen on.
 #
 # Checked: /health, /props (Python version uses it to recognise "its" instance),
 # /v1/models, /v1/chat/completions (thinking off and chat-think), /v1/embeddings.
@@ -28,7 +28,8 @@ $embPort = $PortBase + 1
 
 Write-Host "== facade: ports $PortBase-$($PortBase + 2), chat on CPU, log: $log"
 $proc = Start-Process -FilePath "cargo" `
-    -ArgumentList @("run", "-q", "-p", "hds-llama", "--release", "--bin", "llm_host_facade", "--",
+    -ArgumentList @("run", "-q", "-p", "hds-llama", "--release", "--bin", "llm_host", "--",
+                   "run", "--no-residency", "--no-log",
                    "--port-base", $PortBase, "--ngl", "0", "--hold", $HoldSec, "--json", $Json) `
     -RedirectStandardOutput $log -RedirectStandardError $errPath -PassThru -NoNewWindow
 

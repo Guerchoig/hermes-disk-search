@@ -383,7 +383,7 @@ impl GpuConfig {
         preset.layout(facts, role_names)
     }
 
-    /// Строка о пресете/автодетекте для логов/`llm_host_plan` (M6 T4 §3.4).
+    /// Строка о пресете/автодетекте для логов/`hds-llama-tools`: `llm_host_plan` (M6 T4 §3.4).
     /// `None` — раскладка не задана пресетом (компат или явная `gpu.devices`).
     pub fn preset_note(&self, facts: &AccelFacts) -> Option<String> {
         let vendors = facts.unique_vendors();
@@ -441,7 +441,7 @@ impl GpuConfig {
 /// Разобрать секцию `gpu.*` (M6 §3.1/§3.4, §A4) поверх [`GpuConfig::default`].
 ///
 /// Кривые записи `gpu.devices` и неизвестные значения не игнорируются молча, а
-/// попадают в `warnings` (их печатают `hdsw check` и `llm_host_plan`).
+/// попадают в `warnings` (их печатают `hdsw check` и `hds-llama-tools`: `llm_host_plan`).
 pub(super) fn parse_gpu(root: &Value, warnings: &mut Vec<String>) -> GpuConfig {
     let mut gpu = GpuConfig::default();
     if let Some(v) = dig_i64(root, "gpu.device_index") {

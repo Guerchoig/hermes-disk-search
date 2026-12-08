@@ -7,7 +7,7 @@
 //! `hdsw llm-host status`.
 //!
 //! Запуск из корня репозитория:
-//! `cargo run -p hds-llama --release --bin llm_host_plan -- [--config FILE]
+//! `cargo run -p hds-llama-tools --release --bin llm_host_plan -- [--config FILE]
 //!  [--runtime DIR] [--engine-dir DIR] [--json FILE]`
 
 use std::path::{Path, PathBuf};

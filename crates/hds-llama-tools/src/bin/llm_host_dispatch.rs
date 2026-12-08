@@ -11,11 +11,11 @@
 //! Запуск из корня репозитория:
 //! ```powershell
 //! # расчёт влезает/не влезает (ничего не меняя)
-//! cargo run -p hds-llama --release --bin llm_host_dispatch -- --role chat
+//! cargo run -p hds-llama-tools --release --bin llm_host_dispatch -- --role chat
 //! # с выполнением плана (пауза → выгрузка → загрузка → снятие паузы)
-//! cargo run -p hds-llama --release --bin llm_host_dispatch -- --role chat --apply
+//! cargo run -p hds-llama-tools --release --bin llm_host_dispatch -- --role chat --apply
 //! # искусственно сузить бюджет (критерий A-7: точные цифры нехватки)
-//! cargo run -p hds-llama --release --bin llm_host_dispatch -- --role chat --budget-mb 6000
+//! cargo run -p hds-llama-tools --release --bin llm_host_dispatch -- --role chat --budget-mb 6000
 //! ```
 
 use std::collections::BTreeMap;
