@@ -1,0 +1,922 @@
+//! Состояние зеркала, результаты решений и лента событий вкладки «Агент»
+//! (A5.1…A5.4).
+//!
+//! V2-33 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_F.md`): вынесено из
+//! `agent_service.rs` без изменения поведения и текстов ответов. Публичные имена
+//! реэкспортирует `mod.rs`, поэтому `hds_app::agent_service::*` видит их как
+//! прежде.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hds_agent::factory::{anonymizer_factory, extractor_factory};
+use hds_agent::mirror::{canonical_clean, LazyAnonymizer, LazyExtractor, Mirror};
+use hds_agent::registry_db::Status;
+use hds_agent::results::{
+    self, Decision, DecisionReport, ResultsError, BACKUP_SUBDIR, CONFLICTS_DIR, SERVICE_DIR,
+};
+use hds_agent::{projects, settings};
+use hds_core::config::Config;
+use serde_json::{json, Value};
+
+use crate::agent_session::{self, AgentApi, ApiError};
+
+use super::projects::registry_counts;
+use super::settings::tail_lines;
+use super::{err, ok, Reply, JOURNAL_TAIL};
+/// `GET /api/agent/state?project=<P>`: демон зеркала, журнал, числа реестра.
+pub fn state_json(cfg: &Config, project: &str) -> Reply {
+    let id = project.trim();
+    if id.is_empty() {
+        return err(400, "нет параметра project");
+    }
+    // AG-24: опрос состояния — заодно тик выгрузки простаивающих сессий
+    // (`agent.idle_unload_min`). Проект с идущим ходом не выгружается.
+    agent_session::global(cfg).reap_idle();
+    let Some(p) = projects::get(cfg, id) else {
+        return err(404, format!("проект {id} не зарегистрирован"));
+    };
+    let state_dir = settings::state_dir_for(cfg, id);
+    let lock = state_dir.as_ref().map(|d| d.join("sync.lock"));
+    let daemon = lock
+        .as_ref()
+        .map(|l| l.is_file() && !hds_index::watch::lock_is_stale(l))
+        .unwrap_or(false);
+    let journal = state_dir
+        .as_ref()
+        .map(|d| tail_lines(&d.join("sync.log"), JOURNAL_TAIL))
+        .unwrap_or_default();
+    let (files, pending) = registry_counts(cfg, id);
+    let history = state_dir
+        .as_ref()
+        .map(|dir| history_state(cfg, id, dir))
+        .unwrap_or_else(|| json!({ "session": Value::Null, "uncleaned": false }));
+    let agent = settings::settings(cfg);
+    ok(json!({
+        "id": p.id,
+        "name": p.name,
+        "path": p.path,
+        "provider": p.provider,
+        "model": p.model,
+        "enabled": agent.enabled,
+        "root": agent.root.as_ref().map(|r| r.display().to_string()),
+        "daemon": daemon,
+        "lock": lock.as_ref().map(|l| l.display().to_string()),
+        "journal": journal,
+        "files": files,
+        "pending": pending,
+        "history": history,
+    }))
+}
+
+/// Предупреждение о неочищенной истории сессии (AG-32, В-A6-10).
+///
+/// Сессия берётся из хода в памяти, иначе — последняя на диске. `uncleaned`
+/// значит: файлы истории есть и менялись после «Очистить историю». Значения
+/// не читаются (I8), поэтому это `warn`: ничего не блокируется и не чистится
+/// автоматически.
+fn history_state(cfg: &Config, project: &str, state_dir: &Path) -> Value {
+    let session = agent_session::global(cfg)
+        .state(project)
+        .get("session")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| hds_agent::history::latest_session(state_dir).ok());
+    let Some(session) = session else {
+        return json!({ "session": Value::Null, "uncleaned": false, "hint": "" });
+    };
+    let uncleaned = hds_agent::history::needs_cleanup(state_dir, &session);
+    json!({
+        "session": session,
+        "uncleaned": uncleaned,
+        "hint": if uncleaned {
+            "история сессии содержит открытые значения — нажмите «Очистить историю» (TR-6.6)"
+        } else {
+            ""
+        },
+    })
+}
+
+/// `GET /api/agent/files?project=<P>`: файлы проекта по реестру артефактов.
+pub fn files_json(cfg: &Config, project: &str) -> Reply {
+    let id = project.trim();
+    if id.is_empty() {
+        return err(400, "нет параметра project");
+    }
+    if projects::get(cfg, id).is_none() {
+        return err(404, format!("проект {id} не зарегистрирован"));
+    }
+    let Some(db) = settings::registry_db(cfg, id) else {
+        return err(
+            400,
+            format!("'{id}' не похож на идентификатор проекта (D21)"),
+        );
+    };
+    if !db.is_file() {
+        // Проект ещё не зеркалился — пустая таблица, а не ошибка.
+        return ok(json!({ "count": 0, "pending": 0, "files": [] }));
+    }
+    let cached = match agent_session::global(cfg).open_registry(id, &db) {
+        Ok(registry) => registry,
+        Err(e) => return err(e.status, e.message),
+    };
+    let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
+    let rows = match registry.list() {
+        Ok(rows) => rows,
+        Err(e) => return err(500, format!("{e}")),
+    };
+    let pending = registry.list_pending().map(|v| v.len()).unwrap_or(0);
+    let files: Vec<Value> = rows
+        .iter()
+        .map(|a| {
+            json!({
+                "orig": a.orig_rel,
+                "anon": a.anon_rel,
+                "kind": a.kind.as_str(),
+                "status": a.status.as_str(),
+                "ts": a.ts,
+            })
+        })
+        .collect();
+    ok(json!({
+        "count": rows.len(),
+        "pending": pending,
+        "files": files,
+    }))
+}
+
+/// Строковое поле JSON-тела (`{"text": "..."}`); нет поля — пусто.
+fn body_str(body: &str, key: &str) -> String {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// `ApiError` вкладки → HTTP-ответ с текстом (§4.8: ошибки 400/403/409/503).
+pub(super) fn api_err(e: ApiError) -> Reply {
+    err(e.status, e.message)
+}
+
+/// `POST /api/agent/preview` `{project,text}` — что уйдёт модели (TR-5.1).
+pub fn preview_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.preview(cfg, &body_str(body, "project"), &body_str(body, "text")) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/label` `{project,value,type?}` — «Скрыть ещё…».
+pub fn label_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.label(
+        cfg,
+        &body_str(body, "project"),
+        &body_str(body, "value"),
+        &body_str(body, "type"),
+    ) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/keep` `{project,value}` — «Не скрывать» (глобальная база).
+pub fn keep_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.keep(cfg, &body_str(body, "project"), &body_str(body, "value")) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/attach` `{project,path}` — образ файла проекта или копия
+/// вложения в `workspace\_attachments` (TR-5.2).
+pub fn attach_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.attach(cfg, &body_str(body, "project"), &body_str(body, "path")) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/message` `{project,text,session?}` — отправить ход.
+pub fn message_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    let session = body_str(body, "session");
+    let session = session.trim();
+    let session = (!session.is_empty()).then_some(session);
+    match api.message(
+        cfg,
+        &body_str(body, "project"),
+        &body_str(body, "text"),
+        session,
+    ) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/abort` `{project}` — прервать текущий ход.
+pub fn abort_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.abort(cfg, &body_str(body, "project")) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/stop` `{project}` — мягкая остановка сессии.
+pub fn stop_json(cfg: &Config, body: &str) -> Reply {
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.stop(cfg, &body_str(body, "project")) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `POST /api/agent/answer` `{project, ask_id, answer}` — ответ на вопрос
+/// агента (`ask_user`, A5.3 §4.3). `ask_id` — номер из события `ask` в ленте.
+pub fn answer_json(cfg: &Config, body: &str) -> Reply {
+    let value: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(e) => return err(400, format!("тело запроса не JSON: {e}")),
+    };
+    let project = value
+        .get("project")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let answer = value.get("answer").and_then(Value::as_str).unwrap_or("");
+    // `ask_id` принимаем числом или строкой: страница шлёт число, curl — как удобно.
+    let ask_id = value.get("ask_id").and_then(|v| match v {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    });
+    let Some(ask_id) = ask_id else {
+        return err(400, "нужно поле ask_id — номер вопроса из ленты");
+    };
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    match api.answer(cfg, &project, ask_id, answer) {
+        Ok(v) => ok(v),
+        Err(e) => api_err(e),
+    }
+}
+
+/// `ResultsError` → HTTP-ответ вкладки (A5.4): 400 — плохой путь,
+/// 404 — нет записи/варианта, 409 — решать нечего, файл занят, конфликт,
+/// 500 — сбой ввода-вывода/реестра/воркера.
+pub(super) fn results_err(e: ResultsError) -> Reply {
+    match &e {
+        ResultsError::BadPath(_) => err(400, e.to_string()),
+        ResultsError::NotFound(_)
+        | ResultsError::NoVariant(_)
+        | ResultsError::NoBackup { .. }
+        | ResultsError::NoImage(_) => err(404, e.to_string()),
+        ResultsError::WrongStatus { .. }
+        | ResultsError::OriginalChanged(_)
+        | ResultsError::NothingToDelegate(_)
+        | ResultsError::NotApplicable { .. }
+        | ResultsError::BadMarker(_)
+        | ResultsError::Kind(_) => err(409, e.to_string()),
+        // Текст A4: пользователь должен понять, что закрыть и что не потеряно.
+        ResultsError::Busy(path) => err(
+            409,
+            format!(
+                "файл занят: закройте {} в Word/Excel и повторите — вариант остался в pending, \
+                 статус не изменён",
+                path.display()
+            ),
+        ),
+        // AG-23: решение отменено, оригинал возвращён — это не «файл занят»,
+        // но и не успех: 500 с текстом (пользователь видит, что вернулось).
+        ResultsError::RolledBack { .. } => err(500, e.to_string()),
+        ResultsError::Io(..) | ResultsError::Registry(_) | ResultsError::Mirror(_) => {
+            err(500, e.to_string())
+        }
+    }
+}
+
+/// Поднять зеркало по конфигу и выполнить действие над ним.
+///
+/// Воркеры ленивые (`hds_agent::factory`): для «Сравнить» `.md`/`.txt` Python
+/// не запускается вообще, для docx поднимается только извлекатель. Второй
+/// копии фабрик в UI нет (§5 «Воркер агента»).
+pub(super) fn with_mirror<T>(
+    cfg: &Config,
+    id: &str,
+    action: impl for<'m> FnOnce(&mut Mirror<'m>) -> Result<T, ResultsError>,
+) -> Result<T, Reply> {
+    let Some(rec) = projects::get(cfg, id) else {
+        return Err(err(404, format!("проект {id} не зарегистрирован")));
+    };
+    let project_path = PathBuf::from(&rec.path);
+    if !project_path.is_dir() {
+        return Err(err(404, format!("папка проекта не найдена: {}", rec.path)));
+    }
+    let Some(db) = settings::registry_db(cfg, id) else {
+        return Err(err(
+            400,
+            format!("'{id}' не похож на идентификатор проекта (D21)"),
+        ));
+    };
+    if !db.is_file() {
+        return Err(err(
+            404,
+            format!("проект {id} ещё не зеркалился — запустите hds agent sync"),
+        ));
+    }
+    let cached = agent_session::global(cfg)
+        .open_registry(id, &db)
+        .map_err(api_err)?;
+    let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
+    let root = hds_core::config::project_root();
+    let mut anonymizer = LazyAnonymizer::new(anonymizer_factory(cfg, &root));
+    let mut extractor = LazyExtractor::new(extractor_factory(&root));
+    let mut mirror = Mirror::from_config(
+        cfg,
+        id,
+        &project_path,
+        &registry,
+        &mut anonymizer,
+        &mut extractor,
+    )
+    .map_err(|e| err(500, format!("{e}")))?;
+    action(&mut mirror).map_err(results_err)
+}
+
+/// Поднять зеркало поверх **общего** воркера анонимизации UI (A5.5).
+///
+/// `with_mirror` (A5.4) поднимает ленивый `LazyAnonymizer` — для панели меток
+/// это дало бы второй Python-процесс на тот же `anonymize.db` (A5.4 §6 п.37).
+/// Здесь берётся клиент `AgentApi::client` (один на процесс UI), замок
+/// держится только на пересборку образов и проход зеркала.
+pub(super) fn with_client_mirror<T>(
+    cfg: &Config,
+    id: &str,
+    action: impl for<'m> FnOnce(&mut Mirror<'m>) -> Result<T, Reply>,
+) -> Result<T, Reply> {
+    let Some(rec) = projects::get(cfg, id) else {
+        return Err(err(404, format!("проект {id} не зарегистрирован")));
+    };
+    let project_path = PathBuf::from(&rec.path);
+    if !project_path.is_dir() {
+        return Err(err(404, format!("папка проекта не найдена: {}", rec.path)));
+    }
+    let Some(db) = settings::registry_db(cfg, id) else {
+        return Err(err(
+            400,
+            format!("'{id}' не похож на идентификатор проекта (D21)"),
+        ));
+    };
+    if !db.is_file() {
+        return Err(err(
+            404,
+            format!("проект {id} ещё не зеркалился — запустите hds agent sync"),
+        ));
+    }
+    let cached = agent_session::global(cfg)
+        .open_registry(id, &db)
+        .map_err(api_err)?;
+    let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(state_dir) = settings::state_dir_for(cfg, id) else {
+        return Err(err(503, "agent.root не задан: анонимная зона не настроена"));
+    };
+    let client = agent_session::global(cfg)
+        .client(cfg, &state_dir)
+        .map_err(api_err)?;
+    let mut guard = client
+        .lock()
+        .map_err(|_| err(503, "воркер анонимизации занят"))?;
+    let root = hds_core::config::project_root();
+    let mut extractor = LazyExtractor::new(extractor_factory(&root));
+    let mut mirror = Mirror::from_config(
+        cfg,
+        id,
+        &project_path,
+        &registry,
+        &mut *guard,
+        &mut extractor,
+    )
+    .map_err(|e| err(500, format!("{e}")))?;
+    action(&mut mirror)
+}
+
+/// `GET /api/agent/pending?project=<P>` — варианты, ждущие решения (TR-7.6).
+///
+/// Источник — реестр: `list_pending()` (`pending_accept`) плюс
+/// `list_by_status(Conflict)`. Для каждого варианта — отчёт валидатора
+/// (TR-7.8) и признаки наличия варианта/основания/копий в `_conflicts`.
+/// Значения документа сюда не попадают: только пути, статусы и вердикты.
+pub fn pending_json(cfg: &Config, project: &str) -> Reply {
+    let id = project.trim();
+    if id.is_empty() {
+        return err(400, "нет параметра project");
+    }
+    let Some(rec) = projects::get(cfg, id) else {
+        return err(404, format!("проект {id} не зарегистрирован"));
+    };
+    let Some(db) = settings::registry_db(cfg, id) else {
+        return err(
+            400,
+            format!("'{id}' не похож на идентификатор проекта (D21)"),
+        );
+    };
+    if !db.is_file() {
+        // Проект ещё не зеркалился — пустой список, а не ошибка (как `files`).
+        return ok(json!({ "count": 0, "pending": 0, "conflicts": false, "items": [] }));
+    }
+    let cached = match agent_session::global(cfg).open_registry(id, &db) {
+        Ok(registry) => registry,
+        Err(e) => return err(e.status, e.message),
+    };
+    let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
+    let mut rows = match registry.list_pending() {
+        Ok(rows) => rows,
+        Err(e) => return err(500, format!("{e}")),
+    };
+    match registry.list_by_status(Status::Conflict) {
+        Ok(conflicts) => rows.extend(conflicts),
+        Err(e) => return err(500, format!("{e}")),
+    }
+    rows.sort_by(|a, b| {
+        a.ts.total_cmp(&b.ts)
+            .then_with(|| a.orig_rel.cmp(&b.orig_rel))
+    });
+    let project_dir = PathBuf::from(&rec.path);
+    let conflicts_root = settings::workspace_dir(cfg, id).map(|w| w.join(CONFLICTS_DIR));
+    let has_conflicts = conflicts_root
+        .as_ref()
+        .map(|dir| {
+            fs::read_dir(dir)
+                .map(|mut it| it.next().is_some())
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let paths = results::variant_paths(&project_dir, &row.orig_rel);
+            let report = hds_agent::validator::Report::read(&paths.pending);
+            json!({
+                "rel": row.orig_rel,
+                "anon_rel": row.anon_rel,
+                "kind": row.kind.as_str(),
+                "status": row.status.as_str(),
+                "ts": row.ts,
+                "conflict": row.status == Status::Conflict,
+                "variant": paths.pending.is_file(),
+                "base": paths.base.is_file(),
+                "conflicts": has_conflicts,
+                "variant_path": paths.pending.display().to_string(),
+                "report": report.map(|r| json!({
+                    "verdict": r.verdict.as_str(),
+                    "checks": r.checks.len(),
+                    "rev": r.rev,
+                })),
+            })
+        })
+        .collect();
+    ok(json!({
+        "count": items.len(),
+        "pending": items.len(),
+        "conflicts": has_conflicts,
+        "items": items,
+    }))
+}
+
+/// `GET /api/agent/compare?project=<P>&rel=<отн. путь>` — `Mirror::compare`.
+pub fn compare_json(cfg: &Config, project: &str, rel: &str) -> Reply {
+    let id = project.trim();
+    if id.is_empty() {
+        return err(400, "нет параметра project");
+    }
+    let rel = rel.trim();
+    if rel.is_empty() {
+        return err(400, "нет параметра rel — относительный путь оригинала");
+    }
+    match with_mirror(cfg, id, |mirror| mirror.compare(rel)) {
+        Ok(report) => match serde_json::to_value(&report) {
+            Ok(value) => ok(value),
+            Err(e) => err(500, format!("сравнение не сериализовано: {e}")),
+        },
+        Err(reply) => reply,
+    }
+}
+
+/// Строка решения для ленты: путь и метки, без содержимого документа (I8).
+fn decision_notice(decision: Decision, report: &DecisionReport) -> String {
+    let action = match decision {
+        Decision::Accept => "принято",
+        Decision::Reject => "отклонено",
+        Decision::Conflict(results::ConflictChoice::Agent) => "конфликт: оставлен вариант агента",
+        Decision::Conflict(results::ConflictChoice::New) => "конфликт: взята новая версия",
+        Decision::Conflict(results::ConflictChoice::Delegate) => "конфликт: поручено агенту",
+    };
+    let mut text = format!("решение по «{}»: {action}", report.orig_rel);
+    if report.backup.is_some() {
+        text.push_str(&format!(
+            "; копия прежней версии — {SERVICE_DIR}\\{BACKUP_SUBDIR}"
+        ));
+    }
+    if let Some(copy) = &report.conflict_copy {
+        text.push_str(&format!("; правки для переноса — {copy}"));
+    }
+    text
+}
+
+/// `POST /api/agent/decision` `{project, rel, decision, choice?}`.
+///
+/// Решения A4 не переписываются: ядро — `Mirror::decide`. Коды ответа:
+/// 400 (тело/решение/путь), 404 (проект/запись/вариант), 409 (файл занят,
+/// решать нечего, конфликт), 503 (зона выключена), 500 (сбой).
+pub fn decision_json(cfg: &Config, body: &str) -> Reply {
+    let value: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(e) => return err(400, format!("тело запроса не JSON: {e}")),
+    };
+    let project = value
+        .get("project")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let rel = value
+        .get("rel")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let action = value
+        .get("decision")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let choice = value.get("choice").and_then(Value::as_str);
+    if project.is_empty() {
+        return err(400, "нужно поле project");
+    }
+    if rel.is_empty() {
+        return err(400, "нужно поле rel — относительный путь оригинала");
+    }
+    let Some(decision) = Decision::parse(&action, choice) else {
+        return err(
+            400,
+            format!(
+                "decision '{action}' не разобрано: accept|reject|conflict \
+                 (для conflict — choice agent|new|delegate)"
+            ),
+        );
+    };
+    if projects::get(cfg, &project).is_none() {
+        return err(404, format!("проект {project} не зарегистрирован"));
+    }
+    if !settings::settings(cfg).enabled {
+        return err(
+            503,
+            "анонимная зона выключена (agent.enabled: false) — решения недоступны",
+        );
+    }
+    match with_mirror(cfg, &project, |mirror| mirror.decide(&rel, decision)) {
+        Ok(report) => {
+            // Лента узнаёт о решении так же, как о «Стоп» — событием `notice`.
+            agent_session::global(cfg).notice(&project, &decision_notice(decision, &report));
+            let mut body = json!({
+                "ok": true,
+                "decision": decision.as_str(),
+                "rel": report.orig_rel,
+                "anon": report.anon_rel,
+                "status": report.status.as_str(),
+                "warnings": report.warnings,
+            });
+            if let Some(backup) = &report.backup {
+                body["backup"] = json!(backup.display().to_string());
+            }
+            if let Some(copy) = &report.conflict_copy {
+                body["conflict_copy"] = json!(copy);
+            }
+            if let Some(message) = &report.message {
+                body["message"] = json!({
+                    "kind": message.kind.as_str(),
+                    "rel": message.rel,
+                    "text": message.text,
+                });
+            }
+            ok(body)
+        }
+        Err(reply) => reply,
+    }
+}
+
+/// `GET /api/agent/backups?project=<P>&path=<rel>` — копии прежних версий.
+///
+/// `path` пустой — все копии проекта (без sha: список не читает содержимое);
+/// путь файла — копии именно его, с sha256 (В-A6-4).
+pub fn backups_json(cfg: &Config, project: &str, path: &str) -> Reply {
+    let id = project.trim();
+    if id.is_empty() {
+        return err(400, "нет параметра project");
+    }
+    if projects::get(cfg, id).is_none() {
+        return err(404, format!("проект {id} не зарегистрирован"));
+    }
+    let filter = path.trim().to_string();
+    let result = if filter.is_empty() {
+        with_mirror(cfg, id, |mirror| mirror.backups(None))
+    } else {
+        with_mirror(cfg, id, |mirror| mirror.backups(Some(&filter)))
+    };
+    match result {
+        Ok(copies) => ok(json!({
+            "count": copies.len(),
+            "copies": copies,
+        })),
+        Err(reply) => reply,
+    }
+}
+
+/// Тело `{project, path, stamp?}` для restore/rebuild/relink/reveal.
+fn action_body(body: &str) -> Result<(String, String, Option<String>), Reply> {
+    let value: Value =
+        serde_json::from_str(body).map_err(|e| err(400, format!("тело запроса не JSON: {e}")))?;
+    let project = value
+        .get("project")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let stamp = value
+        .get("stamp")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|stamp| !stamp.is_empty())
+        .map(str::to_string);
+    if project.is_empty() {
+        return Err(err(400, "нужно поле project"));
+    }
+    if path.is_empty() {
+        return Err(err(400, "нужно поле path — относительный путь оригинала"));
+    }
+    Ok((project, path, stamp))
+}
+
+/// Отчёт операции «Вернуть»/«Пересоздать образ»/relink для вкладки.
+fn result_body(action: &str, report: &DecisionReport) -> Value {
+    let mut body = json!({
+        "ok": true,
+        "action": action,
+        "rel": report.orig_rel,
+        "anon": report.anon_rel,
+        "status": report.status.as_str(),
+        "warnings": report.warnings,
+    });
+    if let Some(stamp) = &report.stamp {
+        body["stamp"] = json!(stamp);
+    }
+    if let Some(sha) = &report.sha256 {
+        body["sha256"] = json!(sha);
+    }
+    if let Some(backup) = &report.backup {
+        body["backup"] = json!(backup.display().to_string());
+    }
+    body
+}
+
+/// Общий хвост операций A6.4: `notice` в ленту (путь и статус, без значений).
+fn finish_operation(
+    cfg: &Config,
+    project: &str,
+    action: &str,
+    outcome: Result<DecisionReport, Reply>,
+) -> Reply {
+    match outcome {
+        Ok(report) => {
+            let text = match action {
+                "restore" => format!(
+                    "файл возвращён из копии: {} · статус {}",
+                    report.orig_rel,
+                    report.status.as_str()
+                ),
+                "rebuild" => format!(
+                    "образ пересоздан: {} · статус {}",
+                    report.orig_rel,
+                    report.status.as_str()
+                ),
+                _ => format!(
+                    "запись восстановлена по маркеру: {} · статус {}",
+                    report.orig_rel,
+                    report.status.as_str()
+                ),
+            };
+            agent_session::global(cfg).notice(project, &text);
+            ok(result_body(action, &report))
+        }
+        Err(reply) => reply,
+    }
+}
+
+/// `POST /api/agent/restore {project, path, stamp?}` — «Вернуть» (В-A6-4).
+pub fn restore_json(cfg: &Config, body: &str) -> Reply {
+    let (project, path, stamp) = match action_body(body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    if projects::get(cfg, &project).is_none() {
+        return err(404, format!("проект {project} не зарегистрирован"));
+    }
+    if !settings::settings(cfg).enabled {
+        return err(
+            503,
+            "анонимная зона выключена (agent.enabled: false) — операции недоступны",
+        );
+    }
+    let outcome = with_mirror(cfg, &project, |mirror| {
+        mirror.restore(&path, stamp.as_deref())
+    });
+    finish_operation(cfg, &project, "restore", outcome)
+}
+
+/// `POST /api/agent/rebuild {project, path}` — «Пересоздать образ» (orphan).
+pub fn rebuild_json(cfg: &Config, body: &str) -> Reply {
+    let (project, path, _) = match action_body(body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    if projects::get(cfg, &project).is_none() {
+        return err(404, format!("проект {project} не зарегистрирован"));
+    }
+    if !settings::settings(cfg).enabled {
+        return err(
+            503,
+            "анонимная зона выключена (agent.enabled: false) — операции недоступны",
+        );
+    }
+    let outcome = with_mirror(cfg, &project, |mirror| mirror.rebuild(&path));
+    finish_operation(cfg, &project, "rebuild", outcome)
+}
+
+/// `POST /api/agent/relink {project, path}` — починка записи по маркеру.
+///
+/// Только по кнопке/команде: в проходе зеркала relink не выполняется (В-A6-5).
+pub fn relink_json(cfg: &Config, body: &str) -> Reply {
+    let (project, path, _) = match action_body(body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    if projects::get(cfg, &project).is_none() {
+        return err(404, format!("проект {project} не зарегистрирован"));
+    }
+    if !settings::settings(cfg).enabled {
+        return err(
+            503,
+            "анонимная зона выключена (agent.enabled: false) — операции недоступны",
+        );
+    }
+    let outcome = with_mirror(cfg, &project, |mirror| mirror.relink(&path));
+    finish_operation(cfg, &project, "relink", outcome)
+}
+
+/// `POST /api/agent/reveal {project, path}` — «Показать в Проводнике» (В-A6-7).
+///
+/// Отдельное действие с явным согласием в интерфейсе: запускается **только**
+/// `explorer.exe /select,<файл>` (выделение в Проводнике), приложения не
+/// открываются. Путь обязан быть внутри папки проекта или анонимной зоны —
+/// иначе отказ 400.
+pub fn reveal_json(cfg: &Config, body: &str) -> Reply {
+    let (project, path, _) = match action_body(body) {
+        Ok(parts) => parts,
+        Err(reply) => return reply,
+    };
+    let Some(rec) = projects::get(cfg, &project) else {
+        return err(404, format!("проект {project} не зарегистрирован"));
+    };
+    let project_dir = PathBuf::from(&rec.path);
+    let workspace = settings::workspace_dir(cfg, &project);
+    let target = match reveal_target(&project_dir, workspace.as_deref(), &path) {
+        Ok(target) => target,
+        Err(reply) => return reply,
+    };
+    if !target.is_file() {
+        return err(404, format!("файл не найден: {}", target.display()));
+    }
+    #[cfg(windows)]
+    {
+        match std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.display()))
+            .spawn()
+        {
+            Ok(_) => ok(json!({ "ok": true, "path": target.display().to_string() })),
+            Err(e) => err(500, format!("Проводник не запустился: {e}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        err(409, "«Показать в Проводнике» доступно только в Windows")
+    }
+}
+
+/// Файл для «Показать в Проводнике»: внутри папки проекта или workspace.
+fn reveal_target(
+    project_dir: &Path,
+    workspace: Option<&Path>,
+    path: &str,
+) -> Result<PathBuf, Reply> {
+    let raw = PathBuf::from(path.trim());
+    let target = if raw.is_absolute() {
+        raw
+    } else {
+        // `normalize_rel` отдаёт путь с разделителем платформы: его можно
+        // присоединять к папке проекта как относительный `Path`.
+        let rel = results::normalize_rel(path).map_err(results_err)?;
+        project_dir.join(rel)
+    };
+    let canonical = canonical_clean(&target);
+    let inside_project = canonical.starts_with(canonical_clean(project_dir));
+    let inside_workspace = workspace
+        .map(|dir| canonical.starts_with(canonical_clean(dir)))
+        .unwrap_or(false);
+    if !inside_project && !inside_workspace {
+        return Err(err(
+            400,
+            "путь вне папки проекта и анонимной зоны — не показываем",
+        ));
+    }
+    Ok(canonical)
+}
+
+/// `GET /api/agent/events?project=<P>&after=<seq>&limit=200` — события без SSE
+/// (JSON-фолбэк для тестов, `curl.exe` и страницы без `EventSource`).
+pub fn events_json(cfg: &Config, project: &str, after: Option<u64>, limit: Option<usize>) -> Reply {
+    // AG-24/AG6-16: поток событий — тоже обращение к вкладке, поэтому тик
+    // выгрузки простаивающих сессий делаем и здесь (не только в `/state`).
+    agent_session::global(cfg).reap_idle();
+    // Проект проверяем мягко: событий могло не быть вовсе — пустой ответ, а не
+    // 404. Зона выключена — 503/RU-текст (как у остальных маршрутов вкладки).
+    if let Err(e) = projects::get(cfg, project.trim())
+        .map(|_| ())
+        .ok_or_else(|| ApiError::new(400, "нет параметра project"))
+    {
+        return api_err(e);
+    }
+    let api: &'static Arc<AgentApi> = agent_session::global(cfg);
+    ok(api.events_json(
+        project.trim(),
+        after.unwrap_or(0),
+        limit.unwrap_or(agent_session::EVENTS_DEFAULT),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A5.4: `ResultsError` → код и текст HTTP-ответа вкладки.
+    #[test]
+    fn results_errors_map_to_http_codes() {
+        let code = |e: ResultsError| {
+            let (status, _, body) = results_err(e);
+            let parsed: Value = serde_json::from_str(&body).expect("JSON ошибки");
+            (status, parsed["error"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(code(ResultsError::NotFound("Письмо.md".into())).0, 404);
+        assert_eq!(code(ResultsError::NoVariant("Письмо.md".into())).0, 404);
+        assert_eq!(
+            code(ResultsError::WrongStatus {
+                rel: "Письмо.md".into(),
+                status: Status::Accepted,
+            })
+            .0,
+            409
+        );
+        let (status, message) = code(ResultsError::OriginalChanged("Письмо.md".into()));
+        assert_eq!(status, 409);
+        assert!(message.contains("оригинал изменился"), "{message}");
+        assert!(message.contains("conflict --choice"), "{message}");
+        // Занятый файл — текст A4: что закрыть и что не потеряно.
+        let (status, message) = code(ResultsError::Busy(PathBuf::from("C:/Проект/Письмо.docx")));
+        assert_eq!(status, 409);
+        assert!(message.contains("файл занят"), "{message}");
+        assert!(message.contains("вариант остался в pending"), "{message}");
+        assert!(message.contains("Письмо.docx"), "{message}");
+        assert_eq!(code(ResultsError::BadPath("../вне.md".into())).0, 400);
+        assert_eq!(
+            code(ResultsError::Kind(hds_agent::registry_db::Kind::TextImage)).0,
+            409
+        );
+        assert_eq!(
+            code(ResultsError::Io(PathBuf::from("x"), "нет доступа".into())).0,
+            500
+        );
+    }
+}

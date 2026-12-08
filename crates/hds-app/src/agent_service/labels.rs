@@ -16,7 +16,8 @@ use serde_json::{json, Value};
 
 use crate::agent_session;
 
-use super::{api_err, err, ok, results_err, with_client_mirror, Reply};
+use super::results::{api_err, results_err, with_client_mirror};
+use super::{err, ok, Reply};
 /// `LabelsError` → HTTP-ответ вкладки (A5.5): 500 — сбой реестра, воркера,
 /// извлечения или ввода-вывода (404 отдаёт `with_client_mirror`).
 fn labels_err(e: LabelsError) -> Reply {

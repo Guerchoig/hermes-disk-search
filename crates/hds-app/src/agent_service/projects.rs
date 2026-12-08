@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 
 use crate::agent_session;
 
-use super::{api_err, err, field_bool, field_str, ok, Reply};
+use super::results::api_err;
+use super::{err, field_bool, field_str, ok, Reply};
 
 /// Доступна ли вкладка: в серверном профиле — нет (D20).
 pub fn available(cfg: &Config) -> bool {
@@ -326,5 +327,28 @@ pub fn project_rm_json(cfg: &Config, body: &str) -> Reply {
     match outcome {
         Ok(report) => ok(remove_body(&report)),
         Err(e) => remove_err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_ids_follow_d21() {
+        assert!(is_project_id("P0001"));
+        assert!(is_project_id("P9999"));
+        for bad in [
+            "p0001", "P001", "P00011", "P00a1", "P", "", "0001", "P0001 ",
+        ] {
+            assert!(!is_project_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn next_id_takes_first_free() {
+        assert_eq!(next_id(std::iter::empty()), "P0001");
+        assert_eq!(next_id(["P0001", "P0003"].into_iter()), "P0004");
+        assert_eq!(next_id(["мусор", "P0002"].into_iter()), "P0003");
     }
 }
