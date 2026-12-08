@@ -25,6 +25,9 @@
 //!   метки, настройки, события): ответ — [`agent_service::Reply`], HTTP/SSE
 //!   остаётся у интерфейса (шаг 17 плана);
 //! * [`agent_session`] — состояние вкладки «Агент»: ходы, кольцо событий, чат;
+//! * [`agent_sync`] — демон двустороннего зеркала папки проекта и `<P>\workspace`
+//!   (бывший `hds-cli/src/cmd/agent_sync.rs`, V2-30): проходы, `--all`,
+//!   супервизор, `sync.lock` и `sync.log`; CLI-обёртка осталась в `hds-cli`;
 //! * [`service_control`] — управление ролями служб пакета: тело ответа и подсказки
 //!   (`control_reply`), ожидание останова (`wait_stopped`, `RESTART_STOP_TIMEOUT`);
 //! * [`transcribe_service`] — вкладка «Транскрибация» (список `out_dir`, превью,
@@ -35,6 +38,7 @@
 
 pub mod agent_service;
 pub mod agent_session;
+pub mod agent_sync;
 pub mod config_edit;
 pub mod context;
 pub mod domain;
