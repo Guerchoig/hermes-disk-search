@@ -20,18 +20,18 @@
 //! Значения (текст реплики, ответ модели) живут только в памяти UI: ни журналов,
 //! ни файлов модуль не пишет (I8). Предпросмотр и «как видит модель» — метки.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
 use hds_agent::deanon::DeAnonymizer;
 use hds_agent::filter::{sys_values, Labeler, Point};
-use hds_agent::gateway::{AskUser, Gateway, GatewayError, GatewayEvent, GatewayHost, RefreshState};
+use hds_agent::gateway::{AskUser, Gateway, GatewayError, GatewayHost, RefreshState};
 use hds_agent::history;
 use hds_agent::projects::{self, Project};
 use hds_agent::registry::AgentRegistry;
@@ -70,363 +70,18 @@ impl ApiError {
     }
 }
 
-/// Событие кольца. `text` — деанонимизированный вид (лента A5.3), `raw` — «как
-/// видит модель» (метки).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Item {
-    pub seq: u64,
-    pub kind: String,
-    pub ts: f64,
-    pub text: Option<Value>,
-    pub raw: Option<Value>,
-}
+// --- Подмодули (V2-34) -----------------------------------------------------
+//
+// Файл разрезан на каталог. Глобал (`GLOBAL`, `global`) и `AgentApi` остаются
+// здесь (замена статиков — отдельный проход, план V2 §4). Публичные пути
+// `hds_app::agent_session::*` сохранены реэкспортом ниже: `hds-ui/src/
+// agent_session.rs` забирает их глобом.
+mod ask;
+mod turn;
 
-impl Item {
-    fn to_json(&self) -> Value {
-        json!({
-            "seq": self.seq,
-            "kind": self.kind,
-            "ts": self.ts,
-            "text": self.text,
-            "raw": self.raw,
-        })
-    }
-}
-
-fn now_ts() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-/// Один ход проекта: занятость, кольцо событий, сессия и насос.
-pub struct Turn {
-    /// Ход идёт: второй `message` получает 409 (В-A5.2-3).
-    busy: AtomicBool,
-    /// Процесс открыт (`start` уже отправлен) — повторный `open` дублировал бы
-    /// историю (A0 §3.6).
-    opened: AtomicBool,
-    /// Насосу пора выходить (`stop`, сброс состояния тестов), а висящий вопрос —
-    /// снять (иначе поток чтения воркера не прочитает `abort`).
-    stop: AtomicBool,
-    /// Ход остановлен пользователем (`abort`): новые вопросы агента не
-    /// публикуются, а сразу отклоняются (D-1). SDK после ошибки прерванного
-    /// `ask_user` делает ещё итерацию и спрашивает снова — без этого гейта UI
-    /// видел бы второй вопрос, а `busy` не снимался бы до таймаута воркера
-    /// (30 мин). Сбрасывается следующим `message`.
-    aborted: AtomicBool,
-    events: Mutex<VecDeque<Item>>,
-    session: Mutex<Option<String>>,
-    pump: Mutex<Option<JoinHandle<()>>>,
-    /// Сквозной номер события (общий счётчик процесса): номер выдаёт кольцо, а
-    /// не `AgentApi` — так событие можно положить из потока чтения воркера
-    /// (`ask_user`), не имея ссылки на состояние вкладки.
-    seq: Arc<AtomicU64>,
-    /// Будильник кольца (A5.3 §4.2): счётчик + `Condvar`. Поток SSE ждёт его до
-    /// 15 с, затем читает кольцо по `after` — насос и кольцо не меняются.
-    notify: Arc<(Mutex<u64>, Condvar)>,
-    /// Вопрос агента: одно состояние на проект, а не на ход — шлюз переживает
-    /// ходы (`get_or_open`), и `UiAskUser` первого хода должен видеть тот же
-    /// `AskState`, что `POST /api/agent/answer`.
-    ask: Mutex<Option<Arc<AskState>>>,
-}
-
-impl Turn {
-    fn new(seq: Arc<AtomicU64>) -> Turn {
-        Turn {
-            busy: AtomicBool::new(false),
-            opened: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
-            aborted: AtomicBool::new(false),
-            events: Mutex::new(VecDeque::with_capacity(RING)),
-            session: Mutex::new(None),
-            pump: Mutex::new(None),
-            seq,
-            notify: Arc::new((Mutex::new(0), Condvar::new())),
-            ask: Mutex::new(None),
-        }
-    }
-
-    /// Добавить событие в кольцо; старые вытесняются (500 — граница §4.2).
-    /// После вставки будит поток SSE. Возвращает выданный номер.
-    fn push(&self, kind: &str, text: Option<Value>, raw: Option<Value>) -> u64 {
-        let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        {
-            let mut events = self.events.lock().unwrap_or_else(|e| e.into_inner());
-            while events.len() >= RING {
-                events.pop_front();
-            }
-            events.push_back(Item {
-                seq,
-                kind: kind.to_string(),
-                ts: now_ts(),
-                text,
-                raw,
-            });
-        }
-        let (lock, cv) = &*self.notify;
-        if let Ok(mut counter) = lock.lock() {
-            *counter = counter.wrapping_add(1);
-        }
-        cv.notify_all();
-        seq
-    }
-
-    /// Дождаться нового события (будильник из [`Turn::push`]) не дольше
-    /// `timeout`. `true` — что-то пришло, `false` — истёк таймаут (пора послать
-    /// heartbeat). Ошибка/отравление замка — тоже «ждать дальше».
-    pub fn wait_for_change(&self, timeout: Duration) -> bool {
-        let (lock, cv) = &*self.notify;
-        let mut seen = match lock.lock() {
-            Ok(guard) => guard,
-            Err(e) => e.into_inner(),
-        };
-        let start = *seen;
-        let deadline = Instant::now() + timeout;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return *seen != start;
-            }
-            let (guard, _) = match cv.wait_timeout(seen, left) {
-                Ok(pair) => pair,
-                Err(e) => e.into_inner(),
-            };
-            seen = guard;
-            if *seen != start {
-                return true;
-            }
-        }
-    }
-
-    /// `true` — ход остановлен пользователем (вопрос снимается, а не висит).
-    pub fn is_stopped(&self) -> bool {
-        self.stop.load(Ordering::SeqCst)
-    }
-
-    /// Состояние вопроса проекта (заводится при первом обращении).
-    fn ask_state(&self) -> Arc<AskState> {
-        let mut guard = self.ask.lock().unwrap_or_else(|e| e.into_inner());
-        Arc::clone(guard.get_or_insert_with(|| Arc::new(AskState::default())))
-    }
-
-    /// Номер висящего вопроса агента, если он ждёт ответа.
-    pub fn pending_ask(&self) -> Option<u64> {
-        self.ask_state().pending()
-    }
-
-    /// Снять висящий вопрос (перед `abort`/`stop`): поток чтения воркера
-    /// проснётся с ошибкой, `done` на `abort` будет прочитан насосом, и `busy`
-    /// снимется (грабля §6 п.5). Событие `ask_cancelled` кладёт `UiAskUser`.
-    pub fn cancel_ask(&self) -> Option<u64> {
-        self.ask_state().cancel()
-    }
-
-    /// Занятость хода (ответ `/events` и проверка «второй ход»).
-    pub fn is_busy(&self) -> bool {
-        self.busy.load(Ordering::SeqCst)
-    }
-
-    /// Выставить «ход идёт» — только для интеграционных тестов маршрутов
-    /// (A5.6: 409 «ход идёт, остановить не удалось» без живого воркера).
-    #[doc(hidden)]
-    pub fn set_busy_for_tests(&self, busy: bool) {
-        self.busy.store(busy, Ordering::SeqCst);
-    }
-
-    /// Сессия воркера, если она уже выдана.
-    pub fn session(&self) -> Option<String> {
-        self.session
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    /// Номер последнего события в кольце (0 — событий нет).
-    pub fn last_seq(&self) -> u64 {
-        self.events
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .back()
-            .map(|i| i.seq)
-            .unwrap_or(0)
-    }
-}
-
-/// Внутреннее состояние вопроса: номер, висящий вопрос и ответ.
-#[derive(Debug, Default)]
-struct AskInner {
-    next_id: u64,
-    pending: Option<(u64, String)>,
-    answer: Option<String>,
-}
-
-/// Отказ `POST /api/agent/answer`: нет вопроса / номер устарел.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AskError {
-    /// Висящего вопроса нет (уже отвечен, снят или не задавался).
-    None,
-    /// Номер не совпал: агент ждёт другой вопрос.
-    Stale,
-}
-
-/// Итог ожидания ответа в [`AskState::wait`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum AskWait {
-    Answered(String),
-    Cancelled,
-    Timeout,
-}
-
-/// Состояние вопроса агента пользователю (`ask_user`, A5.3 §4.3).
-///
-/// Одно на проект (`Turn::ask_state`). `ask` вызывается **в потоке чтения
-/// воркера** и блокирует его до ответа, поэтому здесь нет ни замка реестра, ни
-/// замка фильтра — только собственный `Mutex` + `Condvar`.
-#[derive(Debug, Default)]
-pub struct AskState {
-    inner: Mutex<AskInner>,
-    cv: Condvar,
-}
-
-impl AskState {
-    /// Задать вопрос: выдаёт номер и делает его висящим. `answer` — только
-    /// через [`AskState::answer`] (номер должен совпасть).
-    fn post(&self, question: &str) -> u64 {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.next_id += 1;
-        let id = inner.next_id;
-        inner.answer = None;
-        inner.pending = Some((id, question.to_string()));
-        id
-    }
-
-    /// Номер висящего вопроса (`None` — вопроса нет).
-    pub fn pending(&self) -> Option<u64> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .as_ref()
-            .map(|(id, _)| *id)
-    }
-
-    /// Ответ пользователя: `None` — вопроса нет, `Stale` — номер не совпал.
-    /// Ответ забирает ожидающий поток (`ask`), поэтому повторный ответ по тому
-    /// же номеру снова получит `None`.
-    pub fn answer(&self, id: u64, answer: &str) -> Result<(), AskError> {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        match inner.pending.as_ref() {
-            None => Err(AskError::None),
-            Some((pending, _)) if *pending != id => Err(AskError::Stale),
-            Some(_) => {
-                inner.pending = None;
-                inner.answer = Some(answer.to_string());
-                self.cv.notify_all();
-                Ok(())
-            }
-        }
-    }
-
-    /// Снять висящий вопрос (`abort`/`stop`, сброс состояния тестов).
-    /// `Some(id)` — что именно сняли.
-    pub fn cancel(&self) -> Option<u64> {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let id = inner.pending.take().map(|(id, _)| id);
-        if id.is_some() {
-            self.cv.notify_all();
-        }
-        id
-    }
-
-    /// Дождаться ответа не дольше `deadline`; `stopped` — выход по «Стоп».
-    ///
-    /// Проверка флага идёт кусочками по 250 мс: `notify_all` будит и по ответу,
-    /// и по отмене, а «Стоп» приходит из другого потока без уведомления.
-    fn wait(&self, deadline: Instant, stopped: impl Fn() -> bool) -> AskWait {
-        const SLICE: Duration = Duration::from_millis(250);
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(text) = inner.answer.take() {
-                return AskWait::Answered(text);
-            }
-            if inner.pending.is_none() || stopped() {
-                inner.pending = None;
-                return AskWait::Cancelled;
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                // По таймауту вопроса больше нет: поздний ответ не должен
-                // «повиснуть» в состоянии до следующего хода.
-                inner.pending = None;
-                return AskWait::Timeout;
-            }
-            let step = left.min(SLICE);
-            let (guard, _) = match self.cv.wait_timeout(inner, step) {
-                Ok(pair) => pair,
-                Err(e) => e.into_inner(),
-            };
-            inner = guard;
-        }
-    }
-}
-
-/// [`AskUser`] вкладки: вопрос — событием в ленту, ответ — из
-/// `POST /api/agent/answer`. Вопрос приходит **уже деанонимизированным**
-/// (разбирает шлюз, AG-1), поэтому в ленте видны значения.
-pub struct UiAskUser {
-    turn: Arc<Turn>,
-    ask: Arc<AskState>,
-    timeout: Duration,
-}
-
-impl UiAskUser {
-    /// Новый обработчик вопроса: `timeout` — `agent.ask_timeout_sec` (600 с).
-    pub fn new(turn: Arc<Turn>, ask: Arc<AskState>, timeout: Duration) -> UiAskUser {
-        UiAskUser { turn, ask, timeout }
-    }
-}
-
-impl AskUser for UiAskUser {
-    fn ask(&self, question: &str) -> Result<Value, String> {
-        // D-1: после `abort` SDK делает ещё итерацию и спрашивает снова. Вопрос
-        // не публикуем (`ask_id` не выдаём, `ask` в ленту не кладём) — иначе UI
-        // показывает второй вопрос, а `busy` висит до таймаута воркера.
-        if self.turn.aborted.load(Ordering::SeqCst) {
-            return Err("вопрос снят: ход остановлен".to_string());
-        }
-        let id = self.ask.post(question);
-        self.turn.push(
-            "ask",
-            Some(json!({ "ask_id": id, "question": question })),
-            None,
-        );
-        let deadline = Instant::now() + self.timeout;
-        match self.ask.wait(deadline, || self.turn.is_stopped()) {
-            AskWait::Answered(text) => Ok(json!({ "answer": text })),
-            AskWait::Cancelled => {
-                self.turn.push(
-                    "ask_cancelled",
-                    Some(json!({ "ask_id": id, "reason": "ход остановлен" })),
-                    None,
-                );
-                Err("вопрос снят: ход остановлен".to_string())
-            }
-            AskWait::Timeout => {
-                self.turn.push(
-                    "ask_timeout",
-                    Some(json!({
-                        "ask_id": id,
-                        "timeout_sec": self.timeout.as_secs(),
-                    })),
-                    None,
-                );
-                Err("вопрос без ответа: истёк таймаут".to_string())
-            }
-        }
-    }
-}
+pub use ask::{AskError, AskState, UiAskUser};
+use turn::pump_loop;
+pub use turn::{Item, Turn};
 
 /// Состояние вкладки «Агент» в процессе UI.
 pub struct AgentApi {
@@ -1626,87 +1281,6 @@ impl AgentApi {
         self.seq.store(0, Ordering::SeqCst);
     }
 }
-
-/// Насос событий проекта: `next_event` под замком реестра, события в кольцо.
-///
-/// Замок держится только на время одного опроса (≤ [`POLL`]) — следующая
-/// реплика ждёт освобождения не дольше периода опроса.
-fn pump_loop(api: &AgentApi, turn: &Turn, project: &str) {
-    loop {
-        if turn.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let event = {
-            let mut registry = match api.registry.lock() {
-                Ok(registry) => registry,
-                Err(_) => break,
-            };
-            match registry.get_mut(project) {
-                Some(gateway) => gateway.next_event(POLL),
-                // Проект выгружен (LRU или простой): насос завершается, кольцо и
-                // `session_id` остаются — сессия возобновится следующим ходом.
-                None => break,
-            }
-        };
-        match event {
-            Ok(GatewayEvent::Agent { raw, text, .. }) => {
-                api.push(turn, "agent", Some(text), Some(raw));
-            }
-            Ok(GatewayEvent::Redacted { hits }) => {
-                let labels: Vec<Value> = hits
-                    .iter()
-                    .map(|h| json!({ "label": h.label, "source": h.source.as_str() }))
-                    .collect();
-                api.push(turn, "redacted", Some(json!({ "hits": labels })), None);
-            }
-            Ok(GatewayEvent::TurnEnd {
-                ok,
-                reason,
-                text,
-                error,
-                tools,
-                raw,
-            }) => {
-                api.push(
-                    turn,
-                    "turn_end",
-                    Some(json!({
-                        "ok": ok,
-                        "reason": reason,
-                        "text": text,
-                        "error": error,
-                        "tools": tools,
-                    })),
-                    Some(raw),
-                );
-                turn.busy.store(false, Ordering::SeqCst);
-            }
-            Ok(GatewayEvent::Done { ok, result, error }) => {
-                api.push(
-                    turn,
-                    "done",
-                    Some(json!({ "ok": ok, "result": result, "error": error })),
-                    None,
-                );
-                turn.busy.store(false, Ordering::SeqCst);
-            }
-            // Готовность канала — не событие ленты (A5.3 покажет отдельно).
-            Ok(GatewayEvent::Ready { .. }) => {}
-            Err(e) if e.is_timeout() => {}
-            Err(e) => {
-                // Закрытый канал на простое — не ошибка пользователю; сбой
-                // посреди хода — событие и снятие `busy`.
-                if !turn.busy.load(Ordering::SeqCst) {
-                    break;
-                }
-                api.push(turn, "error", Some(json!({ "error": e.to_string() })), None);
-                turn.busy.store(false, Ordering::SeqCst);
-                break;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1833,7 +1407,7 @@ mod tests {
         assert_eq!(ask.answer(id, "три дня"), Ok(()));
         assert_eq!(
             handle.join().unwrap(),
-            AskWait::Answered("три дня".to_string())
+            ask::AskWait::Answered("три дня".to_string())
         );
     }
 
@@ -1843,7 +1417,7 @@ mod tests {
     fn ask_state_timeout_and_cancel() {
         let ask = AskState::default();
         ask.post("вопрос");
-        assert_eq!(ask.wait(Instant::now(), || false), AskWait::Timeout);
+        assert_eq!(ask.wait(Instant::now(), || false), ask::AskWait::Timeout);
         assert_eq!(ask.pending(), None);
 
         let id = ask.post("второй вопрос");
@@ -1851,14 +1425,14 @@ mod tests {
         assert_eq!(ask.cancel(), None);
         assert_eq!(
             ask.wait(Instant::now() + Duration::from_secs(1), || false),
-            AskWait::Cancelled
+            ask::AskWait::Cancelled
         );
 
         // «Стоп» из другого потока: флаг снимает ожидание без `cancel()`.
         ask.post("третий вопрос");
         assert_eq!(
             ask.wait(Instant::now() + Duration::from_secs(1), || true),
-            AskWait::Cancelled
+            ask::AskWait::Cancelled
         );
         assert_eq!(ask.pending(), None);
     }
