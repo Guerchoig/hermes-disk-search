@@ -9,22 +9,22 @@
 //! журнал демона — пути/счётчики/причины. Значения из базы меток в A5.1 не
 //! читаются вообще (I8).
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hds_agent::factory::{anonymizer_factory, extractor_factory};
-use hds_agent::labels::{self, LabelsError, LabelsReport};
 use hds_agent::mirror::{canonical_clean, LazyAnonymizer, LazyExtractor, Mirror};
 use hds_agent::registry_db::Status;
 use hds_agent::results::{
-    self, append_message, Decision, DecisionReport, MessageKind, ResultsError, BACKUP_SUBDIR,
-    CONFLICTS_DIR, SERVICE_DIR,
+    self, Decision, DecisionReport, ResultsError, BACKUP_SUBDIR, CONFLICTS_DIR, SERVICE_DIR,
 };
 use hds_agent::secrets::Secrets;
-use hds_agent::{projects, settings};
-use hds_core::config::{self, Config, Profile};
+// V2-32: имена `projects`/`settings` внутри этого модуля заняты подмодулями
+// (`agent_service::projects`, позже `agent_service::settings`), поэтому реестр и
+// настройки зоны из `hds-agent` подключаются под псевдонимами.
+use hds_agent::{projects as agent_projects, settings as agent_settings};
+use hds_core::config::{self, Config};
 use serde_json::{json, Value};
 
 use crate::agent_session::{self, AgentApi, ApiError};
@@ -58,316 +58,19 @@ fn err(status: u16, message: impl Into<String>) -> Reply {
     )
 }
 
-/// Доступна ли вкладка: в серверном профиле — нет (D20).
-pub fn available(cfg: &Config) -> bool {
-    config::profile(cfg) != Profile::Server
-}
+// --- Подмодули (V2-32) -----------------------------------------------------
+//
+// Файл разрезан на каталог по областям вкладки. Публичные пути прежнего
+// `hds_app::agent_service::*` сохранены реэкспортом ниже: `hds-ui/src/agent.rs`
+// забирает их глобом, `hds-ui/src/lib.rs` — `ServiceReply`.
+mod labels;
+mod projects;
 
-/// Гейт маршрутов вкладки: `Err` — готовый ответ.
-///
-/// Конфиг читается на каждый запрос (ядро кэширует его по mtime), поэтому смена
-/// `agent.root` и профиля подхватывается без перезапуска UI.
-pub fn gate() -> Result<Config, Reply> {
-    let cfg = match config::load() {
-        Ok(cfg) => cfg,
-        Err(e) => return Err(err(500, format!("конфиг: {}", e.message()))),
-    };
-    if !available(&cfg) {
-        return Err(err(
-            403,
-            "вкладка «Агент» недоступна в серверном профиле (D20: функция рабочего стола)",
-        ));
-    }
-    Ok(cfg)
-}
-
-/// `GET /api/agent/projects`: список проектов и состояние зоны.
-pub fn projects_json(cfg: &Config) -> Reply {
-    let agent = settings::settings(cfg);
-    let list = match projects::load(cfg) {
-        Ok(registry) => registry.projects,
-        Err(e) => return err(500, e),
-    };
-    let items: Vec<Value> = list.iter().map(|p| project_item(cfg, p)).collect();
-    ok(json!({
-        "enabled": agent.enabled,
-        "root": agent.root.as_ref().map(|p| p.display().to_string()),
-        "projects": items,
-    }))
-}
-
-fn project_item(cfg: &Config, p: &projects::Project) -> Value {
-    let (files, pending) = registry_counts(cfg, &p.id);
-    json!({
-        "id": p.id,
-        "name": p.name,
-        "path": p.path,
-        "provider": p.provider,
-        "model": p.model,
-        "files": files,
-        "pending": pending,
-    })
-}
-
-/// Числа реестра: файлов и ждущих решения. Нет БД — нули (ещё не зеркалился).
-///
-/// Реестр берётся из кэша `AgentApi` (AG-25): таблица проектов опрашивается
-/// вместе с `/state`, и открывать SQLite на каждый вызов незачем.
-fn registry_counts(cfg: &Config, id: &str) -> (i64, i64) {
-    let Some(db) = settings::registry_db(cfg, id) else {
-        return (0, 0);
-    };
-    if !db.is_file() {
-        return (0, 0);
-    }
-    let Ok(cached) = agent_session::global(cfg).open_registry(id, &db) else {
-        return (0, 0);
-    };
-    let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
-    (
-        registry.count().unwrap_or(0),
-        registry.list_pending().map(|v| v.len() as i64).unwrap_or(0),
-    )
-}
-
-/// `P` + 4 цифры (D21) — та же проверка, что у CLI и `settings::registry_db`.
-pub fn is_project_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    bytes.len() == 5 && bytes[0] == b'P' && bytes[1..].iter().all(|b| b.is_ascii_digit())
-}
-
-/// Следующий свободный идентификатор (кнопка «Новый проект»).
-pub fn next_id<'a>(used: impl Iterator<Item = &'a str>) -> String {
-    let mut max = 0u32;
-    for id in used {
-        if is_project_id(id) {
-            if let Ok(n) = id[1..].parse::<u32>() {
-                max = max.max(n);
-            }
-        }
-    }
-    format!("P{:04}", max + 1)
-}
-
-/// `POST /api/agent/projects`: создать проект (имя + папка; id — автоматически).
-pub fn project_add_json(cfg: &Config, body: &str) -> Reply {
-    let value: Value = match serde_json::from_str(body) {
-        Ok(v) => v,
-        Err(e) => return err(400, format!("тело запроса не JSON: {e}")),
-    };
-    let path = value
-        .get("path")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if path.is_empty() {
-        return err(400, "нужно поле path — папка проекта");
-    }
-    let dir = PathBuf::from(&path);
-    if !dir.is_absolute() {
-        return err(400, "path должен быть абсолютным путём папки проекта");
-    }
-    if !dir.is_dir() {
-        return err(400, format!("папка проекта не найдена: {path}"));
-    }
-    // Проект — папка пользователя; `agent.root` — зона агента (TR-8.1).
-    if let Some(zone) = settings::zone_root(cfg) {
-        if dir.starts_with(&zone) {
-            return err(400, "папка проекта не может лежать внутри agent.root");
-        }
-    }
-    let registry = match projects::load(cfg) {
-        Ok(registry) => registry,
-        Err(e) => return err(500, e),
-    };
-    let id = value
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| next_id(registry.projects.iter().map(|p| p.id.as_str())));
-    if !is_project_id(&id) {
-        return err(
-            400,
-            format!("идентификатор проекта — P + 4 цифры (D21): {id}"),
-        );
-    }
-    if registry.projects.iter().any(|p| p.id == id) {
-        return err(409, format!("проект {id} уже есть"));
-    }
-    let name = value
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let provider = value
-        .get("provider")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let model = value
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let project = projects::create(&id, &path, name, provider, model);
-    if let Err(e) = projects::add(cfg, project.clone()) {
-        return err(500, e);
-    }
-    ok(json!({ "ok": true, "project": project_item(cfg, &project) }))
-}
-
-/// Тело `POST /api/agent/project/rm`: `(project, force, purge_meta)`.
-fn remove_request(body: &str) -> Result<(String, bool, bool), Reply> {
-    let value: Value =
-        serde_json::from_str(body).map_err(|e| err(400, format!("тело запроса не JSON: {e}")))?;
-    let project = field_str(&value, "project")?.unwrap_or_default();
-    if project.is_empty() {
-        return Err(err(400, "нужно поле project"));
-    }
-    if !is_project_id(&project) {
-        return Err(err(
-            400,
-            format!("идентификатор проекта — P + 4 цифры (D21): {project}"),
-        ));
-    }
-    let force = field_bool(&value, "force")?.unwrap_or(false);
-    let purge_meta = field_bool(&value, "purge_meta")?.unwrap_or(false);
-    Ok((project, force, purge_meta))
-}
-
-/// Отчёт об удалении для вкладки: пути и `bool`, без значений (I8).
-fn remove_body(report: &hds_agent::remove::RemoveReport) -> Value {
-    json!({
-        "ok": true,
-        "project": report.project,
-        "removed": {
-            "zone": report.zone.as_ref().map(|p| p.display().to_string()),
-            "registry": report.registry.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-            "token": report.token,
-            "record": report.record,
-            "labels": report.labels,
-        },
-        "left": report.left.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-    })
-}
-
-/// Ошибка удаления → HTTP-ответ (A6.5): 404 — повтор, 409 — демон/занятый
-/// файл, 500 — ввод-вывод и воркер (в тексте — что осталось).
-fn remove_err(e: hds_agent::remove::RemoveError) -> Reply {
-    let status = match &e {
-        hds_agent::remove::RemoveError::NotRegistered(_) => 404,
-        hds_agent::remove::RemoveError::DaemonAlive(_)
-        | hds_agent::remove::RemoveError::Busy { .. } => 409,
-        hds_agent::remove::RemoveError::Io { .. }
-        | hds_agent::remove::RemoveError::Worker { .. } => 500,
-    };
-    let mut message = e.to_string();
-    if let Some(report) = e.report() {
-        let left: Vec<String> = report
-            .left
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
-        if !left.is_empty() {
-            message.push_str(&format!("; не удалено: {}", left.join(", ")));
-        }
-    }
-    err(status, message)
-}
-
-/// `POST /api/agent/project/rm {project, force?, purge_meta?}` — кнопка
-/// «Удалить…» (A6.5).
-///
-/// Перед удалением (как `history_clear_json`): если ход идёт — `stop` (не
-/// удалось — 409), затем `unload` шлюза: SDK не должен держать файлы сессии.
-/// При живом демоне зеркала — 409 с подсказкой; `force: true` — принудительно.
-/// `purge_meta: true` удаляет метки проекта через общий воркер UI.
-pub fn project_rm_json(cfg: &Config, body: &str) -> Reply {
-    let (project, force, purge_meta) = match remove_request(body) {
-        Ok(parts) => parts,
-        Err(reply) => return reply,
-    };
-    let Some(rec) = projects::get(cfg, &project) else {
-        return err(
-            404,
-            format!("проект {project} не зарегистрирован — удалять нечего"),
-        );
-    };
-    let api = agent_session::global(cfg);
-    if let Some(turn) = api.existing_turn(&rec.id) {
-        if turn.is_busy() {
-            if let Err(e) = api.stop(cfg, &rec.id) {
-                return err(
-                    409,
-                    format!(
-                        "ход идёт и остановить его не удалось: {} — нажмите «Стоп» и повторите",
-                        e.message
-                    ),
-                );
-            }
-        }
-    }
-    api.unload(&rec.id);
-    // AG-25/A6.5: открытый реестр держит файл БД — на Windows удаление
-    // упрётся в «файл занят». Кэш сбрасываем до удаления; в полёте другие
-    // запросы вкладки к этому проекту уже не идут (сессия остановлена).
-    api.drop_registry(&rec.id);
-    let daemon_alive = settings::state_dir_for(cfg, &rec.id)
-        .map(|state| {
-            let lock = state.join("sync.lock");
-            lock.is_file() && !hds_index::watch::lock_is_stale(&lock)
-        })
-        .unwrap_or(false);
-    // --purge-meta: общий клиент воркера UI (A5.5, как `with_client_mirror`):
-    // второй Python-процесс на ту же `anonymize.db` не поднимаем.
-    let mut client = None;
-    if purge_meta {
-        let Some(state_dir) = settings::state_dir_for(cfg, &rec.id) else {
-            return err(503, "agent.root не задан: анонимная зона не настроена");
-        };
-        match api.client(cfg, &state_dir) {
-            Ok(shared) => client = Some(shared),
-            Err(e) => return api_err(e),
-        }
-    }
-    let mut purge = |id: &str| -> Result<(), String> {
-        let Some(client) = client.as_ref() else {
-            return Ok(());
-        };
-        let mut guard = client
-            .lock()
-            .map_err(|_| "воркер анонимизации занят".to_string())?;
-        guard
-            .drop_project(id)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    };
-    let options = hds_agent::remove::RemoveOptions {
-        force,
-        daemon_alive,
-        purge_labels: purge_meta,
-    };
-    // AG6-08: перед удалением ядро перепроверяет lock этим замыканием.
-    let state_lock = settings::state_dir_for(cfg, &rec.id).map(|state| state.join("sync.lock"));
-    let alive_now = || {
-        state_lock
-            .as_ref()
-            .is_some_and(|lock| lock.is_file() && !hds_index::watch::lock_is_stale(lock))
-    };
-    let outcome = {
-        let hook: Option<&mut hds_agent::remove::PurgeHook<'_>> =
-            if purge_meta { Some(&mut purge) } else { None };
-        hds_agent::remove::remove_project_checked(cfg, &project, options, hook, Some(&alive_now))
-    };
-    drop(client);
-    match outcome {
-        Ok(report) => ok(remove_body(&report)),
-        Err(e) => remove_err(e),
-    }
-}
+pub use labels::{labels_json, labels_merge_json, labels_unmerge_json};
+use projects::registry_counts;
+pub use projects::{
+    available, gate, is_project_id, next_id, project_add_json, project_rm_json, projects_json,
+};
 
 /// `GET /api/agent/state?project=<P>`: демон зеркала, журнал, числа реестра.
 pub fn state_json(cfg: &Config, project: &str) -> Reply {
@@ -378,10 +81,10 @@ pub fn state_json(cfg: &Config, project: &str) -> Reply {
     // AG-24: опрос состояния — заодно тик выгрузки простаивающих сессий
     // (`agent.idle_unload_min`). Проект с идущим ходом не выгружается.
     agent_session::global(cfg).reap_idle();
-    let Some(p) = projects::get(cfg, id) else {
+    let Some(p) = agent_projects::get(cfg, id) else {
         return err(404, format!("проект {id} не зарегистрирован"));
     };
-    let state_dir = settings::state_dir_for(cfg, id);
+    let state_dir = agent_settings::state_dir_for(cfg, id);
     let lock = state_dir.as_ref().map(|d| d.join("sync.lock"));
     let daemon = lock
         .as_ref()
@@ -396,7 +99,7 @@ pub fn state_json(cfg: &Config, project: &str) -> Reply {
         .as_ref()
         .map(|dir| history_state(cfg, id, dir))
         .unwrap_or_else(|| json!({ "session": Value::Null, "uncleaned": false }));
-    let agent = settings::settings(cfg);
+    let agent = agent_settings::settings(cfg);
     ok(json!({
         "id": p.id,
         "name": p.name,
@@ -448,10 +151,10 @@ pub fn files_json(cfg: &Config, project: &str) -> Reply {
     if id.is_empty() {
         return err(400, "нет параметра project");
     }
-    if projects::get(cfg, id).is_none() {
+    if agent_projects::get(cfg, id).is_none() {
         return err(404, format!("проект {id} не зарегистрирован"));
     }
-    let Some(db) = settings::registry_db(cfg, id) else {
+    let Some(db) = agent_settings::registry_db(cfg, id) else {
         return err(
             400,
             format!("'{id}' не похож на идентификатор проекта (D21)"),
@@ -654,14 +357,14 @@ fn with_mirror<T>(
     id: &str,
     action: impl for<'m> FnOnce(&mut Mirror<'m>) -> Result<T, ResultsError>,
 ) -> Result<T, Reply> {
-    let Some(rec) = projects::get(cfg, id) else {
+    let Some(rec) = agent_projects::get(cfg, id) else {
         return Err(err(404, format!("проект {id} не зарегистрирован")));
     };
     let project_path = PathBuf::from(&rec.path);
     if !project_path.is_dir() {
         return Err(err(404, format!("папка проекта не найдена: {}", rec.path)));
     }
-    let Some(db) = settings::registry_db(cfg, id) else {
+    let Some(db) = agent_settings::registry_db(cfg, id) else {
         return Err(err(
             400,
             format!("'{id}' не похож на идентификатор проекта (D21)"),
@@ -703,14 +406,14 @@ fn with_client_mirror<T>(
     id: &str,
     action: impl for<'m> FnOnce(&mut Mirror<'m>) -> Result<T, Reply>,
 ) -> Result<T, Reply> {
-    let Some(rec) = projects::get(cfg, id) else {
+    let Some(rec) = agent_projects::get(cfg, id) else {
         return Err(err(404, format!("проект {id} не зарегистрирован")));
     };
     let project_path = PathBuf::from(&rec.path);
     if !project_path.is_dir() {
         return Err(err(404, format!("папка проекта не найдена: {}", rec.path)));
     }
-    let Some(db) = settings::registry_db(cfg, id) else {
+    let Some(db) = agent_settings::registry_db(cfg, id) else {
         return Err(err(
             400,
             format!("'{id}' не похож на идентификатор проекта (D21)"),
@@ -726,7 +429,7 @@ fn with_client_mirror<T>(
         .open_registry(id, &db)
         .map_err(api_err)?;
     let registry = cached.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(state_dir) = settings::state_dir_for(cfg, id) else {
+    let Some(state_dir) = agent_settings::state_dir_for(cfg, id) else {
         return Err(err(503, "agent.root не задан: анонимная зона не настроена"));
     };
     let client = agent_session::global(cfg)
@@ -749,405 +452,6 @@ fn with_client_mirror<T>(
     action(&mut mirror)
 }
 
-/// `LabelsError` → HTTP-ответ вкладки (A5.5): 500 — сбой реестра, воркера,
-/// извлечения или ввода-вывода (404 отдаёт `with_client_mirror`).
-fn labels_err(e: LabelsError) -> Reply {
-    err(500, e.to_string())
-}
-
-/// Тело `GET /api/agent/labels`: к строке метки добавлены `files` и
-/// `forms_count` — по ним страница показывает «где встречается» и выбирает
-/// старшую метку.
-fn labels_body(report: &LabelsReport) -> Value {
-    let labels: Vec<Value> = report
-        .labels
-        .iter()
-        .map(|row| {
-            json!({
-                "label": row.label,
-                "type": row.entity_type,
-                "forms": row
-                    .forms
-                    .iter()
-                    .map(|form| json!({
-                        "value": form.value,
-                        "gram": form.gram,
-                        "origin": form.origin,
-                    }))
-                    .collect::<Vec<_>>(),
-                "aliases": row.aliases,
-                "occurrences": row
-                    .occurrences
-                    .iter()
-                    .map(|o| json!({ "rel": o.rel, "anon_rel": o.anon_rel, "count": o.count }))
-                    .collect::<Vec<_>>(),
-                "files": row.files(),
-                "forms_count": row.forms_count(),
-            })
-        })
-        .collect();
-    let merges: Vec<Value> = report
-        .merges
-        .iter()
-        .map(|merge| {
-            json!({
-                "id": merge.id,
-                "ts": merge.ts,
-                "keep": merge.keep,
-                "dropped": merge.dropped,
-                "forms_moved": merge.forms_moved,
-            })
-        })
-        .collect();
-    json!({
-        "rev": report.rev,
-        "labels": labels,
-        "merges": merges,
-        "keep": report.keep,
-    })
-}
-
-/// `GET /api/agent/labels?project=<P>` — панель «Метки проекта» (TR-2.6).
-pub fn labels_json(cfg: &Config, project: &str) -> Reply {
-    let id = project.trim();
-    if id.is_empty() {
-        return err(400, "нет параметра project");
-    }
-    match with_client_mirror(cfg, id, |mirror| mirror.labels_report().map_err(labels_err)) {
-        Ok(report) => ok(labels_body(&report)),
-        Err(reply) => reply,
-    }
-}
-
-/// Метка проекта: `[PERSON_3|дат]` → (`PERSON`, 3). Разбор — `hds_core::labels`.
-fn label_key(token: &str) -> Option<(String, u32)> {
-    hds_core::labels::label_parts(token).map(|(kind, n, _gram)| (kind, n))
-}
-
-/// Разбор тела `POST /api/agent/labels/merge`: `(project, keep, drop)`.
-///
-/// Проверки 400 — здесь, до Python: пустое тело, нет `keep`/`drop`, метка не
-/// разобрана, разные типы, «склеить одну метку».
-fn merge_request(body: &str) -> Result<(String, String, Vec<String>), Reply> {
-    let value: Value = match serde_json::from_str(body) {
-        Ok(v) => v,
-        Err(e) => return Err(err(400, format!("тело запроса не JSON: {e}"))),
-    };
-    let project = value
-        .get("project")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if project.is_empty() {
-        return Err(err(400, "нужно поле project"));
-    }
-    let keep = value
-        .get("keep")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if keep.is_empty() {
-        return Err(err(400, "нужно поле keep — метка, которая останется"));
-    }
-    let Some((keep_type, keep_n)) = label_key(&keep) else {
-        return Err(err(400, format!("не разобрана метка '{keep}'")));
-    };
-    let list: Vec<String> = value
-        .get("drop")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-    if list.is_empty() {
-        return Err(err(400, "нужно поле drop — метки, которые склеиваются"));
-    }
-    let mut drop: Vec<String> = Vec::new();
-    for token in list {
-        let Some((kind, n)) = label_key(&token) else {
-            return Err(err(400, format!("не разобрана метка '{token}'")));
-        };
-        if kind != keep_type {
-            return Err(err(
-                400,
-                format!("нельзя объединить метки разных типов: {keep} и {token}"),
-            ));
-        }
-        if (kind.as_str(), n) == (keep_type.as_str(), keep_n) {
-            continue;
-        }
-        if !drop.contains(&token) {
-            drop.push(token);
-        }
-    }
-    if drop.is_empty() {
-        return Err(err(400, "выберите минимум две разные метки"));
-    }
-    Ok((project, keep, drop))
-}
-
-/// `merge_id` из тела: число или строка (`curl.exe` шлёт и так, и так).
-fn merge_id_of(value: &Value) -> Option<i64> {
-    match value.get("merge_id") {
-        Some(Value::Number(n)) => n.as_i64(),
-        Some(Value::String(s)) => s.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-/// `POST /api/agent/labels/merge` `{project, keep, drop}` — «Объединить» (TR-2.6).
-///
-/// Порядок: проверка меток по снимку (404/409) → `merge_entities` (пишет
-/// `merge_log`) → пересборка образов со младшими метками → **один**
-/// `sync_once` → сообщение агенту и `notice` в ленту.
-pub fn labels_merge_json(cfg: &Config, body: &str) -> Reply {
-    let (project, keep, drop) = match merge_request(body) {
-        Ok(parts) => parts,
-        Err(reply) => return reply,
-    };
-    if projects::get(cfg, &project).is_none() {
-        return err(404, format!("проект {project} не зарегистрирован"));
-    }
-    if !settings::settings(cfg).enabled {
-        return err(
-            503,
-            "анонимная зона выключена (agent.enabled: false) — склейка недоступна",
-        );
-    }
-    let Some(state_dir) = settings::state_dir_for(cfg, &project) else {
-        return err(503, "agent.root не задан: анонимная зона не настроена");
-    };
-    let api = agent_session::global(cfg);
-    let client = match api.client(cfg, &state_dir) {
-        Ok(client) => client,
-        Err(e) => return api_err(e),
-    };
-    let outcome = {
-        let mut guard = match client.lock() {
-            Ok(guard) => guard,
-            Err(_) => return err(503, "воркер анонимизации занят"),
-        };
-        // Что есть в проекте: 404 «метки нет» и 409 «уже псевдоним»
-        // отличаются до записи, а не по тексту ошибки Python.
-        let known = match guard.project_labels(&project) {
-            Ok(labels) => labels,
-            Err(e) => return err(503, format!("метки проекта: {e}")),
-        };
-        let primary: BTreeSet<&str> = known.labels.iter().map(|row| row.label.as_str()).collect();
-        let aliases: BTreeSet<&str> = known
-            .labels
-            .iter()
-            .flat_map(|row| row.aliases.iter().map(String::as_str))
-            .collect();
-        for token in std::iter::once(&keep).chain(drop.iter()) {
-            if primary.contains(token.as_str()) {
-                continue;
-            }
-            if aliases.contains(token.as_str()) {
-                return err(
-                    409,
-                    format!("метка {token} уже псевдоним другой метки — выберите действующую"),
-                );
-            }
-            return err(
-                404,
-                format!("метка {token} не принадлежит проекту {project}"),
-            );
-        }
-        match guard.merge_entities(&project, &keep, &drop) {
-            Ok(outcome) => outcome,
-            Err(e) => return err(500, format!("склейка: {e}")),
-        }
-    };
-
-    let refresh = match with_client_mirror(cfg, &project, |mirror| {
-        let refresh = mirror
-            .refresh_label_images(&outcome.dropped)
-            .map_err(results_err)?;
-        mirror
-            .sync_once()
-            .map_err(|e| err(500, format!("проход зеркала: {e}")))?;
-        Ok(refresh)
-    }) {
-        Ok(refresh) => refresh,
-        Err(reply) => return reply,
-    };
-
-    let Some(rec) = projects::get(cfg, &project) else {
-        return err(404, format!("проект {project} не зарегистрирован"));
-    };
-    let message = match append_message(
-        Path::new(&rec.path),
-        MessageKind::LabelsMerged,
-        "",
-        labels::merge_message(&outcome.keep, &outcome.dropped),
-    ) {
-        Ok(message) => message,
-        Err(e) => return results_err(e),
-    };
-    let notice = format!(
-        "метки склеены: {} → {}; пересобрано образов: {}",
-        joined_or_dash(&outcome.dropped),
-        outcome.keep,
-        refresh.rebuilt.len()
-    );
-    api.notice(&project, &notice);
-    ok(json!({
-        "ok": true,
-        "keep": outcome.keep,
-        "dropped": outcome.dropped,
-        "merge_id": outcome.merge_id,
-        "forms_moved": outcome.forms_moved,
-        "rebuilt": rebuilt_json(&refresh.rebuilt),
-        "skipped": refresh.skipped,
-        "message": agent_message_json(&message),
-    }))
-}
-
-/// Список меток через запятую; пусто — прочерк (текст `notice`).
-fn joined_or_dash(labels: &[String]) -> String {
-    if labels.is_empty() {
-        "—".to_string()
-    } else {
-        labels.join(", ")
-    }
-}
-
-/// Пересобранные образы для ответа вкладки: путь, образ, статус.
-fn rebuilt_json(rebuilt: &[hds_agent::results::RebuiltImage]) -> Vec<Value> {
-    rebuilt
-        .iter()
-        .map(|image| {
-            json!({
-                "rel": image.rel,
-                "anon": image.anon_rel,
-                "status": image.status.as_str(),
-            })
-        })
-        .collect()
-}
-
-/// Сообщение агенту в ответе вкладки: вид, путь и текст (только метки).
-fn agent_message_json(message: &hds_agent::results::Message) -> Value {
-    json!({
-        "kind": message.kind.as_str(),
-        "rel": message.rel,
-        "text": message.text,
-    })
-}
-
-/// `POST /api/agent/labels/unmerge` `{project, merge_id}` — «Разъединить».
-///
-/// Отменяются только склейки из `merge_log` (A5.5+); после отмены образы
-/// пересобираются по **старшей** метке: NER снова выдаст младшую.
-pub fn labels_unmerge_json(cfg: &Config, body: &str) -> Reply {
-    let value: Value = match serde_json::from_str(body) {
-        Ok(v) => v,
-        Err(e) => return err(400, format!("тело запроса не JSON: {e}")),
-    };
-    let project = value
-        .get("project")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if project.is_empty() {
-        return err(400, "нужно поле project");
-    }
-    let Some(merge_id) = merge_id_of(&value) else {
-        return err(400, "нужно поле merge_id — номер склейки из журнала");
-    };
-    if projects::get(cfg, &project).is_none() {
-        return err(404, format!("проект {project} не зарегистрирован"));
-    }
-    if !settings::settings(cfg).enabled {
-        return err(
-            503,
-            "анонимная зона выключена (agent.enabled: false) — разъединение недоступно",
-        );
-    }
-    let Some(state_dir) = settings::state_dir_for(cfg, &project) else {
-        return err(503, "agent.root не задан: анонимная зона не настроена");
-    };
-    let api = agent_session::global(cfg);
-    let client = match api.client(cfg, &state_dir) {
-        Ok(client) => client,
-        Err(e) => return api_err(e),
-    };
-    let outcome = {
-        let mut guard = match client.lock() {
-            Ok(guard) => guard,
-            Err(_) => return err(503, "воркер анонимизации занят"),
-        };
-        let known = match guard.project_labels(&project) {
-            Ok(labels) => labels,
-            Err(e) => return err(503, format!("метки проекта: {e}")),
-        };
-        if !known.merges.iter().any(|merge| merge.id == merge_id) {
-            return err(
-                404,
-                format!(
-                    "склейка {merge_id} не найдена — «Разъединить» возможно только для \
-                     склеек, записанных после A5.5"
-                ),
-            );
-        }
-        match guard.unmerge_entities(&project, merge_id) {
-            Ok(outcome) => outcome,
-            Err(e) => return err(409, format!("разъединить не удалось: {e}")),
-        }
-    };
-
-    let refresh = match with_client_mirror(cfg, &project, |mirror| {
-        let refresh = mirror
-            .refresh_label_images(std::slice::from_ref(&outcome.keep))
-            .map_err(results_err)?;
-        mirror
-            .sync_once()
-            .map_err(|e| err(500, format!("проход зеркала: {e}")))?;
-        Ok(refresh)
-    }) {
-        Ok(refresh) => refresh,
-        Err(reply) => return reply,
-    };
-
-    let Some(rec) = projects::get(cfg, &project) else {
-        return err(404, format!("проект {project} не зарегистрирован"));
-    };
-    let message = match append_message(
-        Path::new(&rec.path),
-        MessageKind::LabelsUnmerged,
-        "",
-        labels::unmerge_message(&outcome.restored),
-    ) {
-        Ok(message) => message,
-        Err(e) => return results_err(e),
-    };
-    let notice = format!(
-        "склейка меток отменена: {} снова самостоятельные; пересобрано образов: {}",
-        joined_or_dash(&outcome.restored),
-        refresh.rebuilt.len()
-    );
-    api.notice(&project, &notice);
-    ok(json!({
-        "ok": true,
-        "merge_id": outcome.merge_id,
-        "keep": outcome.keep,
-        "restored": outcome.restored,
-        "forms_removed": outcome.forms_removed,
-        "rebuilt": rebuilt_json(&refresh.rebuilt),
-        "skipped": refresh.skipped,
-        "message": agent_message_json(&message),
-    }))
-}
-
 /// `GET /api/agent/pending?project=<P>` — варианты, ждущие решения (TR-7.6).
 ///
 /// Источник — реестр: `list_pending()` (`pending_accept`) плюс
@@ -1159,10 +463,10 @@ pub fn pending_json(cfg: &Config, project: &str) -> Reply {
     if id.is_empty() {
         return err(400, "нет параметра project");
     }
-    let Some(rec) = projects::get(cfg, id) else {
+    let Some(rec) = agent_projects::get(cfg, id) else {
         return err(404, format!("проект {id} не зарегистрирован"));
     };
-    let Some(db) = settings::registry_db(cfg, id) else {
+    let Some(db) = agent_settings::registry_db(cfg, id) else {
         return err(
             400,
             format!("'{id}' не похож на идентификатор проекта (D21)"),
@@ -1190,7 +494,7 @@ pub fn pending_json(cfg: &Config, project: &str) -> Reply {
             .then_with(|| a.orig_rel.cmp(&b.orig_rel))
     });
     let project_dir = PathBuf::from(&rec.path);
-    let conflicts_root = settings::workspace_dir(cfg, id).map(|w| w.join(CONFLICTS_DIR));
+    let conflicts_root = agent_settings::workspace_dir(cfg, id).map(|w| w.join(CONFLICTS_DIR));
     let has_conflicts = conflicts_root
         .as_ref()
         .map(|dir| {
@@ -1315,10 +619,10 @@ pub fn decision_json(cfg: &Config, body: &str) -> Reply {
             ),
         );
     };
-    if projects::get(cfg, &project).is_none() {
+    if agent_projects::get(cfg, &project).is_none() {
         return err(404, format!("проект {project} не зарегистрирован"));
     }
-    if !settings::settings(cfg).enabled {
+    if !agent_settings::settings(cfg).enabled {
         return err(
             503,
             "анонимная зона выключена (agent.enabled: false) — решения недоступны",
@@ -1364,7 +668,7 @@ pub fn backups_json(cfg: &Config, project: &str, path: &str) -> Reply {
     if id.is_empty() {
         return err(400, "нет параметра project");
     }
-    if projects::get(cfg, id).is_none() {
+    if agent_projects::get(cfg, id).is_none() {
         return err(404, format!("проект {id} не зарегистрирован"));
     }
     let filter = path.trim().to_string();
@@ -1474,10 +778,10 @@ pub fn restore_json(cfg: &Config, body: &str) -> Reply {
         Ok(parts) => parts,
         Err(reply) => return reply,
     };
-    if projects::get(cfg, &project).is_none() {
+    if agent_projects::get(cfg, &project).is_none() {
         return err(404, format!("проект {project} не зарегистрирован"));
     }
-    if !settings::settings(cfg).enabled {
+    if !agent_settings::settings(cfg).enabled {
         return err(
             503,
             "анонимная зона выключена (agent.enabled: false) — операции недоступны",
@@ -1495,10 +799,10 @@ pub fn rebuild_json(cfg: &Config, body: &str) -> Reply {
         Ok(parts) => parts,
         Err(reply) => return reply,
     };
-    if projects::get(cfg, &project).is_none() {
+    if agent_projects::get(cfg, &project).is_none() {
         return err(404, format!("проект {project} не зарегистрирован"));
     }
-    if !settings::settings(cfg).enabled {
+    if !agent_settings::settings(cfg).enabled {
         return err(
             503,
             "анонимная зона выключена (agent.enabled: false) — операции недоступны",
@@ -1516,10 +820,10 @@ pub fn relink_json(cfg: &Config, body: &str) -> Reply {
         Ok(parts) => parts,
         Err(reply) => return reply,
     };
-    if projects::get(cfg, &project).is_none() {
+    if agent_projects::get(cfg, &project).is_none() {
         return err(404, format!("проект {project} не зарегистрирован"));
     }
-    if !settings::settings(cfg).enabled {
+    if !agent_settings::settings(cfg).enabled {
         return err(
             503,
             "анонимная зона выключена (agent.enabled: false) — операции недоступны",
@@ -1540,11 +844,11 @@ pub fn reveal_json(cfg: &Config, body: &str) -> Reply {
         Ok(parts) => parts,
         Err(reply) => return reply,
     };
-    let Some(rec) = projects::get(cfg, &project) else {
+    let Some(rec) = agent_projects::get(cfg, &project) else {
         return err(404, format!("проект {project} не зарегистрирован"));
     };
     let project_dir = PathBuf::from(&rec.path);
-    let workspace = settings::workspace_dir(cfg, &project);
+    let workspace = agent_settings::workspace_dir(cfg, &project);
     let target = match reveal_target(&project_dir, workspace.as_deref(), &path) {
         Ok(target) => target,
         Err(reply) => return reply,
@@ -1606,7 +910,7 @@ pub fn events_json(cfg: &Config, project: &str, after: Option<u64>, limit: Optio
     agent_session::global(cfg).reap_idle();
     // Проект проверяем мягко: событий могло не быть вовсе — пустой ответ, а не
     // 404. Зона выключена — 503/RU-текст (как у остальных маршрутов вкладки).
-    if let Err(e) = projects::get(cfg, project.trim())
+    if let Err(e) = agent_projects::get(cfg, project.trim())
         .map(|_| ())
         .ok_or_else(|| ApiError::new(400, "нет параметра project"))
     {
@@ -1916,8 +1220,8 @@ fn settings_request(body: &str) -> Result<SettingsRequest, Reply> {
 
 /// Тело панели настроек: проект, ключи (только «задан/нет»), секция `agent:`,
 /// живые процессы и пути файлов.
-fn settings_body(cfg: &Config, rec: &projects::Project, secrets: &Secrets) -> Value {
-    let agent = settings::settings(cfg);
+fn settings_body(cfg: &Config, rec: &agent_projects::Project, secrets: &Secrets) -> Value {
+    let agent = agent_settings::settings(cfg);
     let provider = if !rec.provider.trim().is_empty() {
         rec.provider.trim().to_string()
     } else {
@@ -1977,7 +1281,7 @@ fn settings_body(cfg: &Config, rec: &projects::Project, secrets: &Secrets) -> Va
         },
         "live": live,
         "config_path": config::config_path().display().to_string(),
-        "secrets_path": settings::secrets_file(cfg).display().to_string(),
+        "secrets_path": agent_settings::secrets_file(cfg).display().to_string(),
     })
 }
 
@@ -1990,10 +1294,10 @@ pub fn settings_json(cfg: &Config, project: &str) -> Reply {
     if id.is_empty() {
         return err(400, "нет параметра project");
     }
-    let Some(rec) = projects::get(cfg, id) else {
+    let Some(rec) = agent_projects::get(cfg, id) else {
         return err(404, format!("проект {id} не зарегистрирован"));
     };
-    let secrets = match Secrets::load_or_empty(&settings::secrets_file(cfg)) {
+    let secrets = match Secrets::load_or_empty(&agent_settings::secrets_file(cfg)) {
         Ok(secrets) => secrets,
         Err(e) => return err(500, e.to_string()),
     };
@@ -2016,7 +1320,7 @@ pub fn settings_save_json(cfg: &Config, body: &str) -> Reply {
             "нечего менять: укажите provider/model/api_key или настройки agent.*",
         );
     }
-    let Some(mut rec) = projects::get(cfg, &request.project) else {
+    let Some(mut rec) = agent_projects::get(cfg, &request.project) else {
         return err(
             404,
             format!("проект {} не зарегистрирован", request.project),
@@ -2036,18 +1340,18 @@ pub fn settings_save_json(cfg: &Config, body: &str) -> Reply {
         }
     }
     if changed {
-        let mut registry = match projects::load(cfg) {
+        let mut registry = match agent_projects::load(cfg) {
             Ok(registry) => registry,
             Err(e) => return err(500, e),
         };
         registry.upsert(rec.clone());
-        if let Err(e) = projects::save(cfg, &registry) {
+        if let Err(e) = agent_projects::save(cfg, &registry) {
             return err(500, e);
         }
     }
 
     let provider_name = rec.provider.trim().to_string();
-    let mut secrets = match Secrets::load_or_empty(&settings::secrets_file(cfg)) {
+    let mut secrets = match Secrets::load_or_empty(&agent_settings::secrets_file(cfg)) {
         Ok(secrets) => secrets,
         Err(e) => return err(500, e.to_string()),
     };
@@ -2095,7 +1399,8 @@ pub fn settings_save_json(cfg: &Config, body: &str) -> Reply {
     {
         warnings.push("max_live_projects применится после перезапуска hds ui".to_string());
     }
-    let secrets_after = Secrets::load_or_empty(&settings::secrets_file(&fresh)).unwrap_or(secrets);
+    let secrets_after =
+        Secrets::load_or_empty(&agent_settings::secrets_file(&fresh)).unwrap_or(secrets);
     let mut body = settings_body(&fresh, &rec, &secrets_after);
     if let Some(map) = body.as_object_mut() {
         map.insert("ok".to_string(), json!(true));
@@ -2167,10 +1472,10 @@ pub fn history_clear_json(cfg: &Config, body: &str) -> Reply {
         Ok(parts) => parts,
         Err(reply) => return reply,
     };
-    let Some(rec) = projects::get(cfg, &project) else {
+    let Some(rec) = agent_projects::get(cfg, &project) else {
         return err(404, format!("проект {project} не зарегистрирован"));
     };
-    if !settings::settings(cfg).enabled {
+    if !agent_settings::settings(cfg).enabled {
         return err(
             503,
             "анонимная зона выключена (agent.enabled: false) — очистка истории недоступна",
@@ -2327,67 +1632,6 @@ mod tests {
             code(ResultsError::Io(PathBuf::from("x"), "нет доступа".into())).0,
             500
         );
-    }
-
-    /// A5.5: разбор тела `merge` — «один тип», минимум две метки, коды 400.
-    #[test]
-    fn merge_request_accepts_one_type_and_rejects_bad_bodies() {
-        let status = |body: &str| match merge_request(body) {
-            Ok(_) => 200,
-            Err((status, _, _)) => status,
-        };
-        let (project, keep, drop) = merge_request(
-            r#"{"project":"P0001","keep":"[PERSON_1]","drop":["[PERSON_2]","[PERSON_3]"]}"#,
-        )
-        .expect("корректное тело");
-        assert_eq!(project, "P0001");
-        assert_eq!(keep, "[PERSON_1]");
-        assert_eq!(
-            drop,
-            vec!["[PERSON_2]".to_string(), "[PERSON_3]".to_string()]
-        );
-        // `keep` в `drop` и повторы отбрасываются
-        let (_, _, drop) = merge_request(
-            r#"{"project":"P0001","keep":"[PERSON_1]","drop":["[PERSON_1]","[PERSON_2]","[PERSON_2]"]}"#,
-        )
-        .expect("повтор не мешает");
-        assert_eq!(drop, vec!["[PERSON_2]".to_string()]);
-
-        assert_eq!(status("не json"), 400);
-        assert_eq!(status("{}"), 400);
-        assert_eq!(
-            status(r#"{"project":"","keep":"[PERSON_1]","drop":["[PERSON_2]"]}"#),
-            400
-        );
-        assert_eq!(
-            status(r#"{"project":"P0001","keep":"","drop":["[PERSON_2]"]}"#),
-            400
-        );
-        assert_eq!(status(r#"{"project":"P0001","keep":"[PERSON_1]"}"#), 400);
-        // метка не разобрана (нет скобок) и разные типы
-        assert_eq!(
-            status(r#"{"project":"P0001","keep":"PERSON_1","drop":["[PERSON_2]"]}"#),
-            400
-        );
-        assert_eq!(
-            status(r#"{"project":"P0001","keep":"[PERSON_1]","drop":["[ORG_2]"]}"#),
-            400
-        );
-        // одна и та же метка — склеивать нечего
-        assert_eq!(
-            status(r#"{"project":"P0001","keep":"[PERSON_1]","drop":["[PERSON_1]"]}"#),
-            400
-        );
-    }
-
-    /// A5.5: `merge_id` принимается числом и строкой, мусор — 400 на входе.
-    #[test]
-    fn unmerge_merge_id_parses_number_and_string() {
-        let value = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
-        assert_eq!(merge_id_of(&value(r#"{"merge_id":7}"#)), Some(7));
-        assert_eq!(merge_id_of(&value(r#"{"merge_id":" 7 "}"#)), Some(7));
-        assert_eq!(merge_id_of(&value(r#"{"merge_id":"семь"}"#)), None);
-        assert_eq!(merge_id_of(&value("{}")), None);
     }
 
     /// A5.6: разбор `POST /api/agent/settings` — 400 на всё, что не проходит
