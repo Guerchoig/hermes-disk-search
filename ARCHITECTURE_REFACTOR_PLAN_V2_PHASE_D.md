@@ -65,7 +65,7 @@
 
 **Блокирующих препятствий нет.** Все переносы V2-15…V2-23 механические (вырезать/вставить без изменения тел);
 V2-24/25 — смысловые правки, поэтому вынесены в отдельный этап D2 и стартуют только после D0 и зелёного D1.
-Объём: `lib.rs` 2428 строк → **≈ 380–400** (1–343 остаются + реэкспорты 367–374 + объявления модулей).
+Объём: `lib.rs` 2428 строк → **379** (факт после V2-23; прогноз 380–400 подтвердился).
 
 ---
 
@@ -167,6 +167,36 @@ refactor(ui): V2-25 — route_full: ленивый конфиг на запро�
 
 **Приёмка:** `cargo test -p hds-ui --test broken_config` → 1 passed. Дальше тест обязан оставаться
 зелёным на **каждом** шаге D1/D2 — это и есть страховка.
+
+**Статус:** сделан, коммит `9d257807`.
+
+---
+
+### D1 исполнен: статус шагов V2-15…V2-23
+
+| Шаг | Коммит | Отклонения от плана (все — к минимуму правок) |
+|---|---|---|
+| V2-15 `llm_host.rs` (процессы) | `f461aec9` | шесть функций на шаг объявлены `pub(crate)`: их пока зовёт `llm_host_restart`, остававшийся в `lib.rs` |
+| V2-16 `llm_host.rs` (задание) | `744a00ca` | `llm_host_addr/healthy/exe`, `resident_owner_pid`, `terminate_process` вернулись к приватности; `process_alive` — `pub(crate)` |
+| V2-17 `chat_model.rs` | `9a646ce7` | тест-модуль `chat_model_tests` переехал вместе с кодом (`super::chat_model_spec`) |
+| V2-18 `daemons.rs` | `bd4a5ef0` | `index_running` пришлось взять из корня крейта (в плане не указано) |
+| V2-19 `services.rs` | `c2652e76` | — (3 атрибута `cfg` перенесены как есть) |
+| V2-20 `access.rs` (админка) | `cc4ecbe3` | временный `use crate::access::access_now_unix` в `lib.rs` — ровно как предписано |
+| V2-21 `access.rs` (логин) | `fad44e21` | `ui_login` — `pub(crate)`, зовёт `access_now_unix` как сосед по модулю |
+| V2-22 `server.rs` | `d1c5226e` | `agent`, `middleware`, `qp`, `router::ui_strip_prefix` — **один** `cfg(desktop)`-импорт (иначе серверная сборка ругалась `unused_imports`) |
+| V2-23 `router.rs` | `300b5b42` | `routes` — под `cfg(desktop)` (в серверной сборке не используется), `ui_strip_prefix` → `pub(crate)` |
+
+Модули объявлены приватно (`mod x;`), а не `pub(crate) mod x;`: внешний API крейта держится на `pub use`,
+так что `hds_ui::…` не менялся. `lib.rs`: 1037 → **379** строк.
+
+**Смоук живого UI после V2-23 совпал с эталоном D0 полностью** — ни одного различия, включая hash тел `/`
+и всех `/api/*` (снимался на `HDS_CONFIG` с `{}`).
+
+**Блок приёмки после D1 (всё зелено):** `fmt`, `clippy --workspace --all-targets -D warnings`,
+`check --workspace --all-targets`, `test -p hds-ui` (11 файлов, включая `broken_config`),
+`test -p hds-ui --no-default-features --features server --test server_routes`,
+`clippy`/`check` в профилях `server` и `anonymize`, `check -p hds-cli` (+ `server,anonymize`),
+`test -p hds-cli -p hds-mcp -p hds-app`.
 
 ---
 
@@ -567,42 +597,47 @@ cargo test -p hds-cli -p hds-mcp -p hds-app                      # потреб�
 ### 5.2. Структурные критерии (после V2-23)
 
 ```powershell
-(Get-Content crates/hds-ui/src/lib.rs).Count                                  # <= 500 (ожидается ~380–430)
-Get-ChildItem crates/hds-ui/src -Filter *.rs | Select-Object -Expand Name     # + llm_host, chat_model, daemons, services, access, server, router
-git grep -n 'hds_llama' -- crates/hds-ui/src                                  # llm_host.rs, chat_model.rs (в lib.rs — не должно)
-git grep -n 'static LLM_JOB' -- crates/hds-ui/src                             # llm_host.rs
-git grep -n 'fn process_alive' -- crates/hds-ui/src                           # llm_host.rs
-git grep -n 'fn ui_login' -- crates/hds-ui/src                                # access.rs
-git grep -n 'fn route_full' -- crates/hds-ui/src                              # router.rs
-git grep -n 'access_now_unix' -- crates/hds-ui/src                            # access.rs (определение + вызовы) + middleware/auth.rs
-git grep -c '#\[cfg' -- crates/hds-ui/src/router.rs                           # 7 (2 desktop + 5 anonymize)
-git grep -c '#\[cfg' -- crates/hds-ui/src/server.rs                           # 2 (desktop, SSE-ветка)
-git grep -n -E '#\[cfg\((windows|not\(windows\))\)\]' -- crates/hds-ui/src/services.rs   # 3 (windows ×2, not(windows) ×1)
+(Get-Content crates/hds-ui/src/lib.rs).Count                                  # 379 (критерий <= 500) ✅
+Get-ChildItem crates/hds-ui/src -Filter *.rs | Select-Object -Expand Name     # + llm_host, chat_model, daemons, services, access, server, router ✅
+git grep -n 'hds_llama' -- crates/hds-ui/src                                  # chat_model.rs (11) + llm_host.rs:49 (doc)
+git grep -n 'static LLM_JOB' -- crates/hds-ui/src                             # llm_host.rs:90
+git grep -n 'fn process_alive' -- crates/hds-ui/src                           # llm_host.rs:67
+git grep -n 'fn ui_login' -- crates/hds-ui/src                                # access.rs:319
+git grep -n 'fn route_full' -- crates/hds-ui/src                              # router.rs:75
+git grep -n 'access_now_unix' -- crates/hds-ui/src                            # access.rs (определение + 2 вызова) + middleware/auth.rs:123
+Select-String -Path crates/hds-ui/src/router.rs -Pattern '#\[cfg'             # 9 = 7 в route_full + 2 на импортах (routes, anonymize)
+Select-String -Path crates/hds-ui/src/server.rs -Pattern '#\[cfg'             # 3 = 1 на импорте (desktop) + 2 в SSE-ветке
+Select-String -Path crates/hds-ui/src/services.rs -Pattern '#\[cfg\((windows|not\(windows\))\)\]'   # 3
 ```
+
+Атрибуты на импортах (router ×2, server ×1) — вынужденные: без них серверная сборка падала на
+`unused_imports` при `-D warnings`. Это единственное расхождение с исходными числами плана (7/2/3 → 9/3/3).
 
 ### 5.3. Критерий «обработчики не читают конфиг сами» — по файлам
 
 Считается `\bload\(\)` (чтение `config.yaml`). **Не считается** `hds_core::access::load()` — хранилище доступа
-(`lib.rs:2100`, переедет в `access.rs`): другая сущность. Сейчас всего **27** чтений конфига: `lib.rs` 20,
-`anonymize.rs` 4, `tree.rs` 1, `user.rs` 1, `bin/hds_ui.rs` 1 (сырой счёт `Select-String` даёт 28 — он
-включает `access::load()`; у `lib.rs` он покажет 21).
+(после V2-20 живёт в `access.rs`): другая сущность. Всего чтений конфига **27** и после D1 (переносов)
+оно не изменилось — это ожидаемо: D1 не менял логику. Раскладка на `300b5b42`: `lib.rs` 1, `llm_host.rs` 2,
+`chat_model.rs` 1, `daemons.rs` 3, `services.rs` 2, `access.rs` 4, `router.rs` 2, `server.rs` 5,
+`anonymize.rs` 4, `tree.rs` 1, `user.rs` 1, `bin/hds_ui.rs` 1. Сырой `Select-String '\bload\(\)'` даёт **28**:
+плюс `access::load()` в `access.rs`.
 
-Двадцать сайтов `lib.rs`: 224 (`diagnostics_json`), 629 и 646 (`llm_host_restart`), 752 (`cline_sync_json`),
-784 (`chat_model_json`), 1011, 1054 (`mcp_http_*`), 1152, 1190 (`services_*`), 1547 и 1706 (`route_full`),
-1744 (`ui_login`), 1906/1910/1913/1915/1919 (`run_http_listener`), 2142, 2157 (`access_users/projects_json`),
-2353 (`access_token_new`).
+Двадцать исходных сайтов `lib.rs` (на `3eff1134`): 224 (`diagnostics_json`), 629 и 646 (`llm_host_restart`),
+752 (`cline_sync_json`), 784 (`chat_model_json`), 1011, 1054 (`mcp_http_*`), 1152, 1190 (`services_*`),
+1547 и 1706 (`route_full`), 1744 (`ui_login`), 1906/1910/1913/1915/1919 (`run_http_listener`),
+2142, 2157 (`access_users/projects_json`), 2353 (`access_token_new`).
 
-| Файл | После D1 (перенос) | После D2 | Что остаётся и почему |
+| Файл | После D1 (факт, `300b5b42`) | После D2 (план) | Что остаётся и почему |
 |---|---|---|---|
-| `lib.rs` | 1 | **1** | `diagnostics_json` — обёртка над `diagnostics_json_with` |
-| `llm_host.rs` | 2 | **2** | `llm_host_restart`: 629 — «конфиг не читается», 646 — свежий `state_dir` |
-| `chat_model.rs` | 1 | **1** | обёртка `chat_model_json` |
-| `daemons.rs` | 3 | **3** | обёртки `cline_sync_json`, `mcp_http_status`, `mcp_http_action` |
-| `services.rs` | 2 | **2** | обёртки `services_json`, `services_action_json` |
-| `access.rs` | 4 | **2** | `ui_login` (до гейта) и обёртка `access_token_new`; `users/projects` получают `&Result<Config>` |
-| `server.rs` | 5 | **1** | один `load()` в начале `run_http_listener` |
-| `router.rs` | 2 | **2** | аудит читает заново (POST мог изменить конфиг) + ленивое чтение запроса `get_or_init(load)` (по regex `\bload\(\)` второе **не видно** — это ссылка на функцию, а не вызов) |
-| вне фазы D | 7 | **7** | `anonymize.rs` 4, `tree.rs` 1, `user.rs` 1, `bin/hds_ui.rs` 1 |
+| `lib.rs` | **1** | **1** | `diagnostics_json` — обёртка над `diagnostics_json_with` |
+| `llm_host.rs` | **2** | **2** | `llm_host_restart`: «конфиг не читается» и свежий `state_dir` |
+| `chat_model.rs` | **1** | **1** | обёртка `chat_model_json` |
+| `daemons.rs` | **3** | **3** | обёртки `cline_sync_json`, `mcp_http_status`, `mcp_http_action` |
+| `services.rs` | **2** | **2** | обёртки `services_json`, `services_action_json` |
+| `access.rs` | **4** | **2** | `ui_login` (до гейта) и обёртка `access_token_new`; `users/projects` получают `&Result<Config>` |
+| `server.rs` | **5** | **1** | один `load()` в начале `run_http_listener` |
+| `router.rs` | **2** | **2** | аудит читает заново (POST мог изменить конфиг) + ленивое чтение запроса `get_or_init(load)` (по regex `\bload\(\)` второе **не видно** — это ссылка на функцию, а не вызов) |
+| вне фазы D | **7** | **7** | `anonymize.rs` 4, `tree.rs` 1, `user.rs` 1, `bin/hds_ui.rs` 1 |
 | **Итого** | **27** | **21** | по regex `\bload\(\)` — **20** (+1 `access::load()` в `access.rs` при сыром счёте) |
 
 Честно: общее число чтений падает лишь с 27 до 21 — за счёт `run_http_listener` (−4) и
@@ -656,8 +691,8 @@ Remove-Item Env:HDS_CONFIG, Env:HDS_ROOT
 `cargo run -q -p hds-cli -- check` (сравнить с эталоном фазы C: те же 43 строки, различие только в
 `heartbeat N с назад`).
 
-> Эталон `ui-before.txt` на момент ревизии 2 **не снят** (результат прежнего запуска не сохранился) — это
-> первое действие D1, до V2-15.
+> Эталон снят на выполнимом состоянии (`9d257807`, до V2-15) и повторён после V2-23 (`300b5b42`):
+> **различий нет ни в статусах, ни в ключах, ни в hash тел.** Перед D2 смоук повторяется ещё раз.
 
 ---
 
@@ -701,17 +736,21 @@ Remove-Item Env:HDS_CONFIG, Env:HDS_ROOT
 
 ## 8. Вопросы владельцу
 
-1. **Объём V2-25.** Сузить расширение: `access_users_json` и `access_projects_json` (приватные) + `diagnostics_json`
-   (как `_with`). `access_token_new` и `services_action_json` сигнатуры не меняют (на них тесты `ui_core.rs`
-   `:632,638,676,694`) — остаются обёртками. Согласны? Альтернатива — не расширять вовсе.
-2. **Критерий `load()`.** Принять пересчёт «по файлам» (§5.3: 27 → 21) вместо «≤ 5 на весь `hds-ui/src`»?
-   Последнее недостижимо из-за `anonymize.rs` (4), `tree.rs`/`user.rs`/`bin/hds_ui.rs` (по 1) и обёрток.
-3. **Разделение D0 / D1 / D2.** D0 (`broken_config.rs`) написан, **не закоммичен**; D1 — девять механических
-   переносов; D2 — два смысловых шага после зелёного D1. Согласны, что D2 можно отложить?
+**Закрыты 08.12.2026.** Владелец подтвердил п.1–3, после чего D1 исполнен (см. таблицу в §4).
+
+1. ~~**Объём V2-25.**~~ **Подтверждено.** Сужаем: `access_users_json`, `access_projects_json` (приватные) +
+   `diagnostics_json` (как `_with`). `access_token_new` и `services_action_json` сигнатуры не меняют (тесты
+   `ui_core.rs:632,638,676,694`) — остаются обёртками.
+2. ~~**Критерий `load()`.**~~ **Подтверждено:** считаем «по файлам» (§5.3, 27 → 21), а не «≤ 5 на весь `src`».
+3. ~~**Разделение D0 / D1 / D2.**~~ **Подтверждено и исполнено:** D0 — `9d257807`, D1 — девять коммитов
+   `f461aec9`…`300b5b42`. **Следующий шаг — D2** (V2-24, затем V2-25), стартует после повторного смоука.
+
+Открыто:
+
 4. **Две находки A–C — заводить ли в бэклог как B-15 и B-16 (P3):** (а) `tests/state_dir_parity.rs` после V2-7
    сравнивает две обёртки одной функции — тавтология; (б) HTTP-статус-строка: фразы только для 9 кодов, остальные
    отдаются как `OK` (поведение до рефакторинга то же).
 5. **`llm_host_restart` остаётся с двумя `load()`** (гейт «конфиг не читается» и свежий `state_dir` после минут
    перезапуска) — приемлемо?
-6. **Порядок V2-22 → V2-23** с переключением двух имён в `server.rs` (`ui_strip_prefix`, `route_full`) — или
-   перенести `ui_strip_prefix` в шаг `server.rs`?
+6. **`mod x;` вместо `pub(crate) mod x;`** (факт исполнения D1): снаружи крейта всё видно через `pub use`,
+   `hds_ui::…` не изменился. Если хотите буквально `pub(crate) mod` — это одна строка на модуль.
