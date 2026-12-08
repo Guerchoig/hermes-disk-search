@@ -120,7 +120,7 @@ fn token_ctx(cfg: &Config, access_path: Option<&Path>, plain: Option<&str>) -> O
         None => hds_core::access::load_at(&hds_core::access::access_path_from(cfg)),
     };
     acc.ok()
-        .and_then(|a| hds_core::access::resolve_token(&a, t, crate::access_now_unix()))
+        .and_then(|a| hds_core::access::resolve_token(&a, t, crate::access::access_now_unix()))
 }
 
 /// Аудит отказа доступа (M3 T2 / R4.2): `unauthorized` (нет валидного токена)
