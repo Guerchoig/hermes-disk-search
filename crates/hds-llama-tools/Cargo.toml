@@ -1,0 +1,25 @@
+# hds-llama-tools — диагностические бинари хоста LLM (пробы, дамп GGUF, планировщик).
+# НЕ поставляется: build_rust_release.ps1 собирает только hds / hds_mcp / llm_host.
+# Живёт в workspace, чтобы подпадать под fmt / clippy / check (иначе пробы гниют,
+# как это случилось с tools/parity/spikes).
+#
+# E (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md` §4 V2-26/V2-27): пробы вынесены из
+# `hds-llama/src/bin`, чтобы библиотечный крейт нёс ровно один боевой бинарь —
+# `llm_host`. Пакет чисто бинарный: `lib.rs` нет, секции `[[bin]]` не нужны
+# (автообнаружение `src/bin/*.rs`, имена совпадают с прежними).
+[package]
+name = "hds-llama-tools"
+description = "Диагностика hds-llama: пробы устройств/VRAM/KV/ASR, дамп GGUF (не поставляется)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hds-llama = { path = "../hds-llama" }
+# Только `asr_lang_probe` (язык ASR + VAD-обрезка через боевой путь).
+hds-diarize = { path = "../hds-diarize" }
+# `a1_device_probe`, `a7_multiinstance_probe`, `diar_probe` — структуры под `--json`.
+serde.workspace = true
+serde_json.workspace = true
+# `BaseDirs`/`UserDirs` — каталог движка и моделей в 6 пробах.
+directories.workspace = true

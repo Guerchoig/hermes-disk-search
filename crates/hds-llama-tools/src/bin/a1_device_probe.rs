@@ -14,7 +14,7 @@
 //! Результат — `tools/parity/out/w2_a1_device.json` + таблица в stdout.
 //!
 //! Запуск (из корня репозитория):
-//! `cargo run -p hds-llama --release --bin a1_device_probe -- [--engine-dir DIR]
+//! `cargo run -p hds-llama-tools --release --bin a1_device_probe -- [--engine-dir DIR]
 //!  [--model GGUF] [--texts 8] [--n-ctx 8192] [--json FILE] [--variants a,b]`
 
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ fn default_embedding_model() -> Option<PathBuf> {
     Some(p)
 }
 
-/// Корень репозитория (крейт лежит в `crates/hds-llama`).
+/// Корень репозитория (крейт лежит в `crates/hds-llama-tools`, вложенность та же).
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")

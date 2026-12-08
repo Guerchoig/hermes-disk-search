@@ -248,7 +248,7 @@ fn open_header(path: &Path) -> Result<(BufReader<File>, u64)> {
     Ok((r, kv_count))
 }
 
-/// Тип значения GGUF — человекочитаемое имя (для `bin/gguf_dump`).
+/// Тип значения GGUF — человекочитаемое имя (для `hds-llama-tools/src/bin/gguf_dump`).
 pub fn kv_type_name(t: u32) -> &'static str {
     match t {
         0 => "u8",
@@ -391,7 +391,7 @@ pub struct GgufKv {
     pub value: GgufValue,
 }
 
-/// Прочитать **все** KV-пары метаданных (аудит модели; `bin/gguf_dump`).
+/// Прочитать **все** KV-пары метаданных (аудит модели; `hds-llama-tools/src/bin/gguf_dump`).
 pub fn read_all(path: &Path) -> Result<Vec<GgufKv>> {
     let (mut r, kv_count) = open_header(path)?;
     let mut out = Vec::new();

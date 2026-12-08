@@ -6,7 +6,7 @@
 //! таймкоды. Нужен, чтобы зафиксировать §5.3–§5.4 плана до реализации.
 //!
 //! Запуск:
-//! `cargo run -p hds-llama --release --bin diar_probe -- [<audio>] [<whisper.bin>] [<sortformer.gguf>] [<gpu>]`
+//! `cargo run -p hds-llama-tools --release --bin diar_probe -- [<audio>] [<whisper.bin>] [<sortformer.gguf>] [<gpu>]`
 //! Переменные: `HDS_DIAR_BACKEND` (`sortformer`), `HDS_DIAR_FEED_MS` (`10800001`),
 //! `HDS_DIAR_DEVICE` (`CUDA<gpu>`), `HDS_WHISPER_CUSTOM` (`auto`).
 //!

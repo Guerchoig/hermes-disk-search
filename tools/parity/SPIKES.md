@@ -351,7 +351,7 @@ VC++ Redistributable. Бинарник при этом рабочий: посл�
 
 ## 9. Спайк 7 (PLAN_AUTO_TRANSCRIBE T0.1): офлайн-диаризация — ✅ формат зафиксирован
 
-Вызов: **наша** проба `cargo run -p hds-llama --release --bin diar_probe -- <audio>`
+Вызов: **наша** проба `cargo run -p hds-llama-tools --release --bin diar_probe -- <audio>`
 (bridge-audio с metadata `mode:"transcript"` + `diarization_model_path` sortformer).
 Скрипт-обёртка — `spike7_diarization.py`, отчёт — `T0_1_DIARIZATION_FORMAT.md`.
 

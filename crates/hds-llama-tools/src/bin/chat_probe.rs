@@ -13,7 +13,7 @@
 //! VRAM у штатных ролей Python-версии.
 //!
 //! Запуск из корня репозитория:
-//! `cargo run -p hds-llama --release --bin chat_probe -- [--role chat]
+//! `cargo run -p hds-llama-tools --release --bin chat_probe -- [--role chat]
 //!  [--ngl 0] [--n-ctx 4096] [--json FILE]`
 
 use std::path::{Path, PathBuf};

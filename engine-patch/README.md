@@ -145,7 +145,7 @@ without FFmpeg support (LLAMA_SERVER_BRIDGE_ENABLE_FFMPEG=OFF)». Мост в т
 | **наши бинарники** (`hds`, `llm_host`, `diar_probe`/`audio_probe`) | ✅ работают (собраны против патченых заголовков) |
 
 Практический вывод: **спайки и проверки аудио/диаризации гонять нашими пробами**, а не
-`example-cli`: `cargo run -p hds-llama --release --bin diar_probe -- <audio>` (или `audio_probe`).
+`example-cli`: `cargo run -p hds-llama-tools --release --bin diar_probe -- <audio>` (или `audio_probe`).
 Спайки 5–6 (`spike5_whisper.py`, `spike6_*`) делались **до** внедрения патча — поэтому у них
 `example-cli.exe` работал; после `-RollbackEnginePatch` CLI снова заработает.
 
@@ -160,7 +160,7 @@ without FFmpeg support (LLAMA_SERVER_BRIDGE_ENABLE_FFMPEG=OFF)». Мост в т
    `llama-server-bridge.dll` + `multi-node-server.dll` (+ `llama-server-audio.dll`).
 2. `HDS_ENGINE_DIR=<копия>` (или `--engine-dir`) → прогоны: chat, embeddings, rerank,
    `whisper-check` + `/internal/transcribe`, CLIP, `tools\parity\arb_scenarios.py`.
-3. KV: `cargo run -p hds-llama --release --bin kv_probe -- --role chat --ngl 99 --n-ctx 16384`
+3. KV: `cargo run -p hds-llama-tools --release --bin kv_probe -- --role chat --ngl 99 --n-ctx 16384`
    — ожидаем KV ≈ 256 МиБ вместо 512 (наш бюджет это уже учитывает, `KvBits::Q8_0`).
 4. Репро исходного дефекта: `load_instance` для embedding (с `n_batch/n_ubatch` 8192) при
    загруженном чате — до патча залипание, после ожидаем ошибку/таймаут вместо паралича.

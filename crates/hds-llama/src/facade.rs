@@ -9,7 +9,7 @@
 //! Что здесь есть (проверяется тестами без движка — см. `tests/facade_core.rs`):
 //! * маршрутизация как у `llama-server` (`/health`, `/props`, `/v1/models`,
 //!   `/v1/chat/completions`, `/v1/embeddings`, `/v1/rerank`);
-//! * сборка `prompt` из OpenAI-сообщений. **Факт замера (`bin/chat_probe`):**
+//! * сборка `prompt` из OpenAI-сообщений. **Факт замера (`hds-llama-tools/src/bin/chat_probe`):**
 //!   cluster `chat_complete` принимает готовый `prompt`, но движок **сам применяет
 //!   шаблон чата модели** (плоский текст на ~100 символов дал 56 токенов входа,
 //!   ChatML-маркеры добавили ещё 12 — значит шаблон накладывается поверх).
@@ -288,7 +288,7 @@ pub fn reasoning_flags(t: Thinking) -> Option<(&'static str, i32, Option<&'stati
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatRequest {
     /// Текст запроса **без** маркеров шаблона: движок применяет шаблон чата сам
-    /// (факт замера `bin/chat_probe`: +20 токенов шаблона к плоскому тексту).
+    /// (факт замера `hds-llama-tools/src/bin/chat_probe`: +20 токенов шаблона к плоскому тексту).
     pub prompt: String,
     pub n_predict: i32,
     pub temperature: f32,

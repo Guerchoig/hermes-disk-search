@@ -3,7 +3,8 @@
 //!
 //! Почему bridge, а не cluster: cluster-аудио уходит в «native transcription»,
 //! которой нужен **execution group** (single-node manual-инстанс даёт
-//! `unknown execution_group_id: cluster:manual`, прогон `audio_probe` 01.10.2026).
+//! `unknown execution_group_id: cluster:manual`, прогон `hds-llama-tools/src/bin/audio_probe`
+//! 01.10.2026).
 //! Bridge работает с моделью напрямую (plan §8.3 — канонический путь).
 //!
 //! Раскладки — из открытого SDK (`bridge/llama_server_bridge.h`, MIT).

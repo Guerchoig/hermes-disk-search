@@ -7,10 +7,10 @@
 //! `rope`, `attention`), а сводка сразу считает KV на токен и на `n_ctx`.
 //!
 //! Запуск из корня репозитория:
-//! `cargo run -p hds-llama --release --bin gguf_dump -- <модель.gguf>
+//! `cargo run -p hds-llama-tools --release --bin gguf_dump -- <модель.gguf>
 //!  [--filter SUBSTR] [--json FILE]`
 //! Без пути — берёт модель роли из конфига (`--role chat`) через общий рантайм:
-//! `cargo run -p hds-llama --release --bin gguf_dump -- --role chat`
+//! `cargo run -p hds-llama-tools --release --bin gguf_dump -- --role chat`
 
 use std::path::{Path, PathBuf};
 

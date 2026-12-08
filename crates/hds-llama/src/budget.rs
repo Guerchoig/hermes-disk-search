@@ -21,7 +21,7 @@ use crate::gguf::{GgufMeta, KvBits};
 /// `n_ctx × n_parallel × kv_layers × kv_heads × (key_dim + value_dim) × bytes/element`,
 /// где `kv_layers` — **не** все слои: у гибридных моделей полное внимание только
 /// в каждом `full_attention_interval`-м слое (Qwen3.5-9B: 8 из 32 — находка A4
-/// шага 2, подтверждена дампом метаданных `bin/gguf_dump`).
+/// шага 2, подтверждена дампом метаданных `hds-llama-tools/src/bin/gguf_dump`).
 ///
 /// ⚠ Здесь `n_ctx` — контекст **одного слота**, `n_parallel` — число слотов
 /// (M4 §3.1). llama.cpp `--ctx-size` задаёт **общий** контекст и делит его между

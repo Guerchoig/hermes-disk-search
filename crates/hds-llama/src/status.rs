@@ -52,7 +52,7 @@ pub struct RoleStatus {
     pub active_requests: i32,
     pub queued_requests: i32,
     pub last_error: String,
-    /// Оценка «модель + KV» (МиБ) — из `vram_budget`/`budget::estimate_need_mib`.
+    /// Оценка «модель + KV» (МиБ) — из `hds-llama-tools/src/bin/vram_budget`/`budget::estimate_need_mib`.
     pub need_mib: u64,
     /// Доля занятой VRAM, приходящаяся на роль (только если известен baseline).
     pub vram_measured_mib: Option<u64>,

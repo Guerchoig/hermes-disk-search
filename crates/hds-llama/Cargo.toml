@@ -25,20 +25,8 @@ nvml-wrapper.workspace = true
 windows-sys.workspace = true
 
 [[bin]]
-name = "a1_device_probe"
-path = "src/bin/a1_device_probe.rs"
-
-[[bin]]
 name = "llm_host_plan"
 path = "src/bin/llm_host_plan.rs"
-
-[[bin]]
-name = "a3_instance_probe"
-path = "src/bin/a3_instance_probe.rs"
-
-[[bin]]
-name = "vram_budget"
-path = "src/bin/vram_budget.rs"
 
 [[bin]]
 name = "llm_host_status"
@@ -49,25 +37,9 @@ name = "llm_host_dispatch"
 path = "src/bin/llm_host_dispatch.rs"
 
 [[bin]]
-name = "gguf_dump"
-path = "src/bin/gguf_dump.rs"
-
-[[bin]]
-name = "kv_probe"
-path = "src/bin/kv_probe.rs"
-
-[[bin]]
-name = "chat_probe"
-path = "src/bin/chat_probe.rs"
-
-[[bin]]
 name = "llm_host_facade"
 path = "src/bin/llm_host_facade.rs"
 
 [[bin]]
 name = "llm_host"
 path = "src/bin/llm_host.rs"
-
-[[bin]]
-name = "audio_probe"
-path = "src/bin/audio_probe.rs"

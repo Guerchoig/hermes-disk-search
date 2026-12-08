@@ -4,7 +4,7 @@
 # model itself is a whisper.cpp GGML .bin (NOT a llama.cpp GGUF). It is placed under
 # the engine's shared models directory so that both the engine UI and llm-host reuse
 # the same file. hds-llama::transcribe resolves it from %APPDATA%\OpenResearchTools\
-# models\*whisper* (see crates/hds-llama/src/bin/audio_probe.rs).
+# models\*whisper* (see crates/hds-llama-tools/src/bin/audio_probe.rs).
 #
 # Hugging Face does not publish a sha256 for this file, so the installer only checks
 # the size; the file is optional (the model is downloaded on first transcription).

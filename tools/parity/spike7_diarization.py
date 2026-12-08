@@ -13,7 +13,7 @@
 из каталога движка. После внедрения нашего патча движка (02.10.2026) этот CLI
 несовместим с патченными DLL (ABI структур SDK) и падает `0xC0000005`; со стоковыми
 `*.orig` — `0xC06D007E`. Поэтому спайк идёт через **нашу** пробу
-`crates\\hds-llama\\src\\bin\\diar_probe.rs` (публичный bridge-API — тот же путь, что у
+`crates\\hds-llama-tools\\src\\bin\\diar_probe.rs` (публичный bridge-API — тот же путь, что у
 `llm-host`). Отчёт: `T0_1_DIARIZATION_FORMAT.md`.
 
 Результаты: `out/spike7_diarization.json`, сырые логи `out/spike7_*.log`/`.md`.
@@ -89,7 +89,7 @@ def run(label, audio, extra_env=None):
 
 def main():
     if not os.path.exists(PROBE):
-        raise SystemExit("нет %s — соберите: cargo build -p hds-llama --release "
+        raise SystemExit("нет %s — соберите: cargo build -p hds-llama-tools --release "
                          "--bin diar_probe" % PROBE)
     os.makedirs(OUT, exist_ok=True)
     two = make_two_speaker_fixture(os.path.join(OUT, "spike7_two_speakers.wav"))

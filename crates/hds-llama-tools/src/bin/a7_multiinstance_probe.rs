@@ -11,7 +11,7 @@
 //! работает, unload/load повторяется без зависаний и ошибок.
 //!
 //! Запуск (из корня репозитория):
-//! `cargo run -p hds-llama --release --bin a7_multiinstance_probe -- [--engine-dir DIR]
+//! `cargo run -p hds-llama-tools --release --bin a7_multiinstance_probe -- [--engine-dir DIR]
 //!  [--model-chat GGUF] [--model-embed GGUF] [--n-ctx-chat N] [--n-ctx-embed N]
 //!  [--rounds N] [--n-predict N] [--json FILE]`
 //!

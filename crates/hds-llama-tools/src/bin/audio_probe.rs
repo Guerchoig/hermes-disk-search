@@ -1,7 +1,7 @@
 //! W3: probe транскрибации (bridge-API движка, `mode: subtitle` → сегменты с таймкодами).
 //!
 //! Запуск:
-//! `cargo run -p hds-llama --release --bin audio_probe -- [<audio>] [<whisper.bin>] [<gpu_index>]`
+//! `cargo run -p hds-llama-tools --release --bin audio_probe -- [<audio>] [<whisper.bin>] [<gpu_index>]`
 //! Переменные: `HDS_WHISPER_MODE` (по умолчанию `subtitle`), `HDS_WHISPER_CUSTOM` (`4.5`).
 
 use std::path::{Path, PathBuf};

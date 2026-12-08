@@ -9,10 +9,10 @@
 //! Запуск (двумя процессами, из корня репозитория):
 //! ```powershell
 //! # процесс A: поднять инстанс и держать его
-//! cargo run -p hds-llama --release --bin a3_instance_probe -- --hold 60
+//! cargo run -p hds-llama-tools --release --bin a3_instance_probe -- --hold 60
 //! # процесс B (пока A держит): посмотреть и обратиться по имени
-//! cargo run -p hds-llama --release --bin a3_instance_probe -- --list
-//! cargo run -p hds-llama --release --bin a3_instance_probe -- --call a3_hold
+//! cargo run -p hds-llama-tools --release --bin a3_instance_probe -- --list
+//! cargo run -p hds-llama-tools --release --bin a3_instance_probe -- --call a3_hold
 //! ```
 
 use std::path::{Path, PathBuf};

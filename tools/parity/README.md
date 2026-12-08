@@ -8,7 +8,9 @@
 > основной план — `../MIGRATION_PLAN_RUST.MD` (там §4 W0, §10.0 статус платформ, §12/§13 приёмка).
 > Все скрипты запускаются из **корня репозитория** интерпретатором проекта:
 > `.\.venv\Scripts\python.exe <скрипт>` (Windows) / `python3 <скрипт>` (macOS).
-> Rust-проверки — крейты воркспейса `crates/` (`cargo test`, `cargo run -p hds-llama …`).
+> Rust-проверки — крейты воркспейса `crates/` (`cargo test`, `cargo run -p hds-llama-tools …`).
+> Пробы (A1/A3/A4/A5/A7, ASR, дамп GGUF) живут в `crates/hds-llama-tools`; `hds-llama`
+> собирает один боевой бинарь `llm_host` (фаза E `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md`).
 
 
 ## Каталог parity (W5: Python-ядро удалено)
@@ -64,15 +66,15 @@
 | Файл / крейт | Что делает |
 |---|---|
 | `W2_REPORT.md` | журнал W2 с цифрами: A1 (выбор устройства, NVML, скорость), B1 (обход/лимиты), B2 (`content_hash`) и находки, которых не было в плане |
-| `crates/hds-llama` (`bin/a1_device_probe`) | A1: инстанс пятью способами (`none`, CSV-индекс, индекс+1, имя, `allow_cpu=false`), NVML-пик и скорость → `out/w2_a1_device.json` |
+| `crates/hds-llama-tools` (`bin/a1_device_probe`) | A1: инстанс пятью способами (`none`, CSV-индекс, индекс+1, имя, `allow_cpu=false`), NVML-пик и скорость → `out/w2_a1_device.json` |
 | `crates/hds-llama` (`bin/llm_host_plan`) | A2: сухой прогон плана инстансов по `config.yaml` (роль → модель из общего рантайма, устройство, `n_ctx`/`ngl`/retention) → `out/w2_a2_plan.json` |
-| `crates/hds-llama` (`bin/a3_instance_probe`) | A3: кросс-процессная проверка (`--hold` держит инстанс, `--list`/`--call` из другого процесса) |
-| `crates/hds-llama` (`bin/vram_budget`) | A4 (шаг 1): бюджет VRAM по ролям — метаданные GGUF, KV f16/q8_0, вердикт «влезает/не хватает» → `out/w2_a4_budget.json` |
+| `crates/hds-llama-tools` (`bin/a3_instance_probe`) | A3: кросс-процессная проверка (`--hold` держит инстанс, `--list`/`--call` из другого процесса) |
+| `crates/hds-llama-tools` (`bin/vram_budget`) | A4 (шаг 1): бюджет VRAM по ролям — метаданные GGUF, KV f16/q8_0, вердикт «влезает/не хватает» → `out/w2_a4_budget.json` |
 | `crates/hds-llama` (`bin/llm_host_status`) | A4 (шаг 2): `hdsw llm-host status` — устройства, NVML-бюджет, роли/состояния, `index.pause`+heartbeat, **прогноз диспетчера**; `--json` (поля для UI) → `out/w2_a4_status.json` |
 | `crates/hds-llama` (`bin/llm_host_dispatch`) | A4 (шаг 2): решение диспетчера на живом движке (`--kind query|indexing`, `--budget-mb` для A-7, `--apply`: пауза → выгрузка по приоритетам → загрузка → снятие паузы) → `out/w2_a4_dispatch*.json` |
-| `crates/hds-llama` (`bin/gguf_dump`) | A4 (замер KV): полный дамп метаданных GGUF + сводка по KV (слои с полным вниманием, КиБ/токен, гибридные признаки) → `out/w2_chat_meta.json` |
-| `crates/hds-llama` (`bin/kv_probe`) | A4 (замер KV): поднимает кластерный инстанс и мерит фактический KV (NVML-дифференциал по `n_ctx` + данные движка; отказывается грузить при нехватке VRAM) → `out/w2_kv_probe.json` |
-| `crates/hds-llama` (`bin/chat_probe`) | A5: разведка контракта чата — применяет ли движок шаблон сам, работает ли `reasoning=off` через кластер, видны ли размышления при `on+format=none` → `out/w2_chat_contract.json` |
+| `crates/hds-llama-tools` (`bin/gguf_dump`) | A4 (замер KV): полный дамп метаданных GGUF + сводка по KV (слои с полным вниманием, КиБ/токен, гибридные признаки) → `out/w2_chat_meta.json` |
+| `crates/hds-llama-tools` (`bin/kv_probe`) | A4 (замер KV): поднимает кластерный инстанс и мерит фактический KV (NVML-дифференциал по `n_ctx` + данные движка; отказывается грузить при нехватке VRAM) → `out/w2_kv_probe.json` |
+| `crates/hds-llama-tools` (`bin/chat_probe`) | A5: разведка контракта чата — применяет ли движок шаблон сам, работает ли `reasoning=off` через кластер, видны ли размышления при `on+format=none` → `out/w2_chat_contract.json` |
 | `crates/hds-llama` (`bin/llm_host_facade`) | A5: живой фасад `:8010–8012` (инстансы по конфигу + диспетчер A4 + HTTP), `--port-base`/`--ngl`/`--hold`/`--json` → `out/w2_facade.json`; **с A6 — тонкий бинарь** над `host::Host` (разовый прогон) |
 | `crates/hds-llama` (`bin/llm_host`) | A6: резидентный владелец GPU + CLI (`run`/`status`/`load`/`unload`/`devices`/`stop`) через внутренний API фасада; pid `data/llm-host.pid`, лог `data/logs/llm-host.log` |
 | `crates/hds-llama/src/host.rs` | A6: сборка живой машины (движок → инстансы → фасад → диспетчер), режимы `embedded`/`facade`/`off`, уборка инстансов и своей паузы |
@@ -134,20 +136,20 @@ cargo test -p hds-index --test chunker_parity -- --nocapture         # B3: 16 ф
 cargo test -p hds-index --test hash_parity -- --ignored --nocapture   # 50/50 на реальных файлах
 .\\.venv\\Scripts\\python.exe tools\\parity\\walk_parity.py --real
 $env:HDS_WALK_PARITY_REAL='1'; cargo test -p hds-index --test walk_parity -- --nocapture
-cargo run -p hds-llama --release --bin a1_device_probe             # устройство/VRAM/скорость (A1)
+cargo run -p hds-llama-tools --release --bin a1_device_probe             # устройство/VRAM/скорость (A1)
 cargo run -p hds-llama --release --bin llm_host_plan               # план инстансов по config.yaml (A2)
-cargo run -p hds-llama --release --bin a3_instance_probe -- --hold 45   # A3: два процесса (см. W2_REPORT §6)
-cargo run -p hds-llama --release --bin vram_budget                 # A4-1: бюджет «модель + KV» по ролям
+cargo run -p hds-llama-tools --release --bin a3_instance_probe -- --hold 45   # A3: два процесса (см. W2_REPORT §6)
+cargo run -p hds-llama-tools --release --bin vram_budget                 # A4-1: бюджет «модель + KV» по ролям
 cargo run -p hds-llama --release --bin llm_host_status             # A4-2: статус (роли, VRAM, пауза, прогноз)
 cargo run -p hds-llama --release --bin llm_host_dispatch -- --role chat            # A4-2: решение диспетчера
 cargo run -p hds-llama --release --bin llm_host_dispatch -- --role chat --apply    # A4-2: выполнить (пауза/выгрузка/загрузка)
-cargo run -p hds-llama --release --bin gguf_dump -- --role chat                    # A4: метаданные модели (гибридные слои, KV)
-cargo run -p hds-llama --release --bin kv_probe -- --role chat --ngl 8 --n-ctx 4096,32768   # A4: фактический KV движка
-cargo run -p hds-llama --release --bin chat_probe -- --json tools\parity\out\w2_chat_contract.json   # A5: контракт чата
+cargo run -p hds-llama-tools --release --bin gguf_dump -- --role chat                    # A4: метаданные модели (гибридные слои, KV)
+cargo run -p hds-llama-tools --release --bin kv_probe -- --role chat --ngl 8 --n-ctx 4096,32768   # A4: фактический KV движка
+cargo run -p hds-llama-tools --release --bin chat_probe -- --json tools\parity\out\w2_chat_contract.json   # A5: контракт чата
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\parity\facade_smoke.ps1 -PortBase 8020     # A5: живой фасад
 
 # --- W3: медиа-ветка (ASR движком openresearchtools; владелец GPU — llm-host) ---
-cargo run -p hds-llama --bin audio_probe -- <audio> [<whisper.bin>] [<gpu>]   # прямой прогон whisper.rs
+cargo run -p hds-llama-tools --bin audio_probe -- <audio> [<whisper.bin>] [<gpu>]   # прямой прогон whisper.rs
 cargo run -p hds-cli   --bin hds -- whisper-check [--file <медиа>] [--json]   # движок+модель (+ живой /internal/transcribe)
 # throwaway-владелец на альт-портах для приёмки, не трогая боевые роли/паузу:
 #   target\debug\llm_host.exe run --port-base 8020 --ngl 0 --no-residency --no-log `

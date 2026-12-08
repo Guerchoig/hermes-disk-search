@@ -767,6 +767,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds-llama-tools"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "hds-diarize",
+ "hds-llama",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hds-mcp"
 version = "0.1.0"
 dependencies = [

@@ -11,7 +11,7 @@
 //! llama-server (`--cache-type-k/v q8_0`).
 //!
 //! Запуск:
-//! `cargo run -p hds-llama --release --bin vram_budget -- [--config FILE]
+//! `cargo run -p hds-llama-tools --release --bin vram_budget -- [--config FILE]
 //!  [--runtime DIR] [--engine-dir DIR] [--json FILE] [--reserve-mb N]`
 
 use std::path::{Path, PathBuf};

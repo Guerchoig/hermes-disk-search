@@ -15,9 +15,9 @@
 //! Запуск из корня репозитория:
 //! ```powershell
 //! # дифференциальный замер: 4096 против 32768 при офлоаде 8 слоёв (≈2 ГБ VRAM)
-//! cargo run -p hds-llama --release --bin kv_probe -- --role chat --ngl 8 --n-ctx 4096,32768
+//! cargo run -p hds-llama-tools --release --bin kv_probe -- --role chat --ngl 8 --n-ctx 4096,32768
 //! # полный офлоад (нужна свободная VRAM ~8,6 ГБ)
-//! cargo run -p hds-llama --release --bin kv_probe -- --role chat --n-ctx 32768
+//! cargo run -p hds-llama-tools --release --bin kv_probe -- --role chat --n-ctx 32768
 //! ```
 
 use std::path::{Path, PathBuf};
