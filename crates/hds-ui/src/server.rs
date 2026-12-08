@@ -10,7 +10,7 @@ use serde_json::json;
 use crate::{route_full, Reply, ReqHeaders};
 
 #[cfg(all(feature = "desktop", not(feature = "server")))]
-use crate::{agent, middleware, qp, ui_strip_prefix};
+use crate::{agent, middleware, qp, router::ui_strip_prefix};
 
 /// Заголовки запроса из общего разбора (`hds_core::http_server`, V2-11).
 ///
