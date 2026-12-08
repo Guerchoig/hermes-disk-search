@@ -2,7 +2,9 @@
 //! общий код desktop- и server-профиля. Перенесено из `lib.rs` без изменения
 //! поведения (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §4).
 
-use hds_core::config::load;
+use hds_core::config::{load, Config};
+
+use crate::middleware;
 use serde_json::{json, Value};
 
 use crate::{json_ok, Reply};
@@ -304,4 +306,123 @@ pub fn access_token_new(body: &str, access_path: Option<&std::path::Path>) -> Re
         Ok(()) => json_ok(json!({ "token": plain, "expires": expires, "user": login })),
         Err(e) => (500, "application/json", json!({ "error": e }).to_string()),
     }
+}
+
+/// `POST /api/auth/login {login,password}` → `{token,expires,user,projects,admin}`.
+///
+/// R4.1/R4.7: тело, ответ и коды ошибок — те же, что у MCP
+/// (`hds-mcp::http::handle_login`) и CLI `hds login`: `200` + токен (plain —
+/// **один раз**, в файл идёт sha256), `401` при неверных данных, `400` на битый
+/// JSON. Плейн-пароль и токен в аудит не пишутся: только отпечаток токена
+/// (`token_issue`), как в MCP. Rate-limit антибрутфорс — на вызывающем
+/// (`login_per_min` по IP).
+pub(crate) fn ui_login(
+    body: &str,
+    access_path: Option<&std::path::Path>,
+    client_ip: &str,
+) -> Reply {
+    let cfg = load().unwrap_or(Config::Null);
+    let audit = hds_core::audit::Audit::from_config(&cfg);
+    let ev = |event: &str, user: Option<&str>, token: Option<&str>, status: u16| {
+        if let Some(a) = &audit {
+            a.record(
+                &hds_core::audit::AuditEvent {
+                    ts: 0,
+                    event: event.into(),
+                    user: user.map(|s| s.to_string()),
+                    ip: client_ip.into(),
+                    method: "POST".into(),
+                    path: "/api/auth/login".into(),
+                    tool: None,
+                    projects: None,
+                    token: token.map(|s| s.to_string()),
+                    status,
+                    ms: 0,
+                }
+                .now(),
+            );
+        }
+    };
+    if !middleware::auth::access_enabled(&cfg) {
+        ev("login_fail", None, None, 400);
+        return (
+            400,
+            "application/json",
+            json!({ "error": "авторизация выключена",
+                    "hint": "access.enabled: false — доступ локальный, вход без токена" })
+            .to_string(),
+        );
+    }
+    let v: Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            ev("login_fail", None, None, 400);
+            return (
+                400,
+                "application/json",
+                json!({ "error": format!("bad json: {e}") }).to_string(),
+            );
+        }
+    };
+    let login = v.get("login").and_then(|x| x.as_str()).unwrap_or("");
+    let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("");
+    let path = match access_path {
+        Some(p) => p.to_path_buf(),
+        None => hds_core::access::access_path_from(&cfg),
+    };
+    let acc = match hds_core::access::load_at(&path) {
+        Ok(a) => a,
+        Err(e) => {
+            ev("login_fail", Some(login), None, 500);
+            return (
+                500,
+                "application/json",
+                json!({ "error": e.message() }).to_string(),
+            );
+        }
+    };
+    let ctx = match hds_core::access::authenticate(&acc, login, password) {
+        Some(c) => c,
+        None => {
+            ev("login_fail", Some(login), None, 401);
+            return (
+                401,
+                "application/json",
+                json!({ "error": "неверный логин или пароль" }).to_string(),
+            );
+        }
+    };
+    let ttl = hds_core::access::token_ttl_days(&cfg);
+    let (plain, tok) = match hds_core::access::new_token(&ctx.user, ttl, access_now_unix()) {
+        Ok(t) => t,
+        Err(e) => {
+            ev("login_fail", Some(&ctx.user), None, 500);
+            return (
+                500,
+                "application/json",
+                json!({ "error": e.message() }).to_string(),
+            );
+        }
+    };
+    let mut acc = acc;
+    acc.tokens.push(tok.clone());
+    if let Err(e) = hds_core::access::save_at(&path, &acc) {
+        ev("login_fail", Some(&ctx.user), None, 500);
+        return (
+            500,
+            "application/json",
+            json!({ "error": e.message() }).to_string(),
+        );
+    }
+    let fp = hds_core::access::token_sha256_hex(&plain);
+    let fp = fp[..12.min(fp.len())].to_string();
+    ev("login_ok", Some(&ctx.user), None, 200);
+    ev("token_issue", Some(&ctx.user), Some(&fp), 200);
+    (
+        200,
+        "application/json",
+        json!({ "token": plain, "expires": tok.expires, "user": ctx.user,
+                "projects": ctx.projects, "admin": ctx.admin })
+        .to_string(),
+    )
 }
