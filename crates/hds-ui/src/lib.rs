@@ -248,7 +248,13 @@ pub struct ReqHeaders {
 /// тот же, что у `hds check`) плюс состояние резидентного `llm-host`
 /// (владельца портов 8010–8012).
 pub fn diagnostics_json() -> Value {
-    let cfg = match load() {
+    diagnostics_json_with(&load())
+}
+
+/// То же с уже прочитанным конфигом (V2-24). При нечитаемом конфиге — одна
+/// проверка `config` со статусом `fail` (контракт `hds check`).
+pub(crate) fn diagnostics_json_with(cfg: &hds_core::error::Result<Config>) -> Value {
+    let cfg = match cfg {
         Ok(c) => c,
         Err(e) => {
             let checks = vec![
@@ -259,12 +265,12 @@ pub fn diagnostics_json() -> Value {
         }
     };
 
-    let mut checks: Vec<Value> = hds_app::domain::run_checks(&cfg)
+    let mut checks: Vec<Value> = hds_app::domain::run_checks(cfg)
         .iter()
         .map(|c| json!({ "id": c.id, "status": c.status, "title": c.title, "msg": c.msg, "fix": c.fix }))
         .collect();
 
-    let lh = routes::status::llm_host_status(&cfg);
+    let lh = routes::status::llm_host_status(cfg);
     checks.push(json!({
         "id": "llm_host",
         "status": if lh["up"].as_bool() == Some(true) { "ok" } else { "warn" },

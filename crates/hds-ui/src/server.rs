@@ -66,24 +66,32 @@ pub fn run_http(host: &str, port: u16) -> Result<(), String> {
 /// Служить на готовом слушателе (отдельно — для тестов через реальный сокет:
 /// тест биндит порт `0` и сам узнаёт адрес).
 pub fn run_http_listener(listener: TcpListener) -> Result<(), String> {
+    // V2-24: конфиг читается **один раз** на процесс — дальше только ссылки на
+    // результат. Дефолты прежние: нечитаемый конфиг = «не доверяем прокси»,
+    // лимит тела 512 КиБ, 32 соединения, таймаут 30 с, без ratelimit.
+    let cfg = load();
     // M3 T1: доверие forwarded-заголовкам — ключ конфига `trusted_proxy`
     // (раз на процесс; нечитаемый конфиг — не доверяем, безопаснее).
-    let trusted = load()
-        .map(|c| hds_core::net::trusted_proxy(&c))
+    let trusted = cfg
+        .as_ref()
+        .map(hds_core::net::trusted_proxy)
         .unwrap_or(false);
     // M3 T4: лимит тела и предел соединений.
-    let max_body = load()
-        .map(|c| hds_core::net::max_body_bytes(&c))
+    let max_body = cfg
+        .as_ref()
+        .map(hds_core::net::max_body_bytes)
         .unwrap_or(512 * 1024);
-    let max_conns = load().map(|c| hds_core::net::max_conns(&c)).unwrap_or(32);
+    let max_conns = cfg.as_ref().map(hds_core::net::max_conns).unwrap_or(32);
     // F10.6 (T0): таймаут чтения запроса.
-    let read_timeout = load()
-        .map(|c| hds_core::net::read_timeout_sec(&c))
+    let read_timeout = cfg
+        .as_ref()
+        .map(hds_core::net::read_timeout_sec)
         .unwrap_or(30);
     let conns = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let limits: Option<std::sync::Arc<hds_core::ratelimit::Limiter>> = load()
+    let limits: Option<std::sync::Arc<hds_core::ratelimit::Limiter>> = cfg
+        .as_ref()
         .ok()
-        .and_then(|c| hds_core::ratelimit::Limiter::from_config(&c))
+        .and_then(hds_core::ratelimit::Limiter::from_config)
         .map(std::sync::Arc::new);
     for conn in listener.incoming() {
         match conn {

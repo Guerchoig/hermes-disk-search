@@ -138,11 +138,16 @@ pub fn watch_json(action: &str) -> Value {
 ///
 /// Логика одна на UI, CLI (`hds cline-sync`) и инсталляторы — `hds_core::cline::sync`.
 pub fn cline_sync_json() -> Value {
-    let cfg = match load() {
+    cline_sync_json_with(&load())
+}
+
+/// То же с уже прочитанным конфигом (V2-24).
+pub(crate) fn cline_sync_json_with(cfg: &hds_core::error::Result<Config>) -> Value {
+    let cfg = match cfg {
         Ok(c) => c,
         Err(e) => return json!({ "ok": false, "error": e.message() }),
     };
-    hds_core::cline::sync(&cfg, &project_root(), false).to_json()
+    hds_core::cline::sync(cfg, &project_root(), false).to_json()
 }
 
 // --- MCP-сервер disk-search (streamable-http): статус и управление из UI ----------
@@ -195,7 +200,13 @@ fn mcp_probe_cfg(cfg: &Config) -> (String, Value) {
 /// распакованный архив) отдаём полную структуру с дефолтным URL — карточке
 /// всегда есть что показать, причина — в поле `error`.
 pub fn mcp_http_status() -> Value {
-    let cfg = match load() {
+    mcp_http_status_with(&load())
+}
+
+/// То же с уже прочитанным конфигом (V2-24). При нечитаемом конфиге отдаётся
+/// готовая структура «down» с дефолтным URL — карточке есть что показать.
+pub(crate) fn mcp_http_status_with(cfg: &hds_core::error::Result<Config>) -> Value {
+    let cfg = match cfg {
         Ok(c) => c,
         Err(e) => {
             return json!({
@@ -207,14 +218,14 @@ pub fn mcp_http_status() -> Value {
             })
         }
     };
-    let (state, info) = mcp_probe_cfg(&cfg);
+    let (state, info) = mcp_probe_cfg(cfg);
     let pid = std::fs::read_to_string(project_root().join("data").join("mcp_http.pid"))
         .ok()
         .and_then(|t| t.trim().parse::<u32>().ok())
         .filter(|p| process_alive(*p));
     json!({
         "state": state,
-        "url": hds_core::cline::mcp_url(&cfg),
+        "url": hds_core::cline::mcp_url(cfg),
         "pid": pid,
         "version": info.get("version").cloned().unwrap_or(Value::Null),
     })
@@ -231,6 +242,12 @@ pub fn mcp_http_status() -> Value {
 /// pid-файла не пишет. Поэтому после действия перепроверяем порт и `ok/msg`
 /// выставляем по факту.
 pub fn mcp_http_action(action: &str) -> Value {
+    mcp_http_action_with(action, &load())
+}
+
+/// То же с уже прочитанным конфигом (V2-24). Имя действия проверяется **до**
+/// разбора конфига — неизвестное действие даёт свой ответ даже при битом YAML.
+pub(crate) fn mcp_http_action_with(action: &str, cfg: &hds_core::error::Result<Config>) -> Value {
     match action {
         "start" | "stop" | "restart" => {}
         other => {
@@ -238,7 +255,7 @@ pub fn mcp_http_action(action: &str) -> Value {
                 "msg": format!("неизвестное действие: {other} (start|stop|restart)") })
         }
     }
-    let cfg = match load() {
+    let cfg = match cfg {
         Ok(c) => c,
         Err(e) => return json!({ "ok": false, "msg": e.message() }),
     };
@@ -268,7 +285,7 @@ pub fn mcp_http_action(action: &str) -> Value {
         Err(e) => (format!("не запустить {}: {e}", exe.display()), false),
     };
     // Сверка с фактом на порту (mcp | foreign | down).
-    let (state, _) = mcp_probe_cfg(&cfg);
+    let (state, _) = mcp_probe_cfg(cfg);
     let msg = match action {
         "stop" => {
             if state == "mcp" {

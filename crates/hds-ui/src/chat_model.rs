@@ -31,7 +31,13 @@ fn chat_model_spec(cfg: &Config) -> String {
 /// `GET /api/chat-model`: GGUF-модели роли chat в общем рантайме машины
 /// (`models/chat/*.gguf`), активная (`current.json`) и состояние хоста.
 pub fn chat_model_json() -> Value {
-    let cfg = match load() {
+    chat_model_json_with(&load())
+}
+
+/// То же с уже прочитанным конфигом (V2-24): `route_full` передаёт свой — см. V2-25.
+/// Ветка «конфиг не читается» остаётся дословной: только `error`, **без** `ok`.
+pub(crate) fn chat_model_json_with(cfg: &hds_core::error::Result<Config>) -> Value {
+    let cfg = match cfg {
         Ok(c) => c,
         Err(e) => return json!({ "error": e.message() }),
     };
@@ -109,7 +115,7 @@ pub fn chat_model_json() -> Value {
     // Смена манифеста влияет на роль, только если модель берётся из общего рантайма.
     // Спецификатор модели — из доменного парсера `hds-llama` (шаг 6), а не строкой
     // `dig`: движок читает `llm.chat.model` → `llm_server.chat.model` → `shared:chat`.
-    let spec = chat_model_spec(&cfg);
+    let spec = chat_model_spec(cfg);
     let warn = if spec.eq_ignore_ascii_case("shared:chat") {
         None
     } else {
@@ -122,7 +128,7 @@ pub fn chat_model_json() -> Value {
         "dir": dir.display().to_string(),
         "current": current,
         "models": models,
-        "host_up": routes::status::llm_host_status(&cfg)["up"].as_bool().unwrap_or(false),
+        "host_up": routes::status::llm_host_status(cfg)["up"].as_bool().unwrap_or(false),
         "warn": warn,
     })
 }
