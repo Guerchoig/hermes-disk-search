@@ -26,7 +26,7 @@ use hds_agent::factory::anonymizer_factory;
 use hds_agent::filter::sys_values;
 use hds_agent::gateway::{Gateway, GatewayEvent, GatewayHost, NoAskUser, RefreshState};
 use hds_agent::history;
-use hds_agent::projects::{self, Project};
+use hds_agent::projects;
 use hds_agent::remove::{RemoveError, RemoveOptions, RemoveReport};
 use hds_agent::secrets::Secrets as AgentSecrets;
 use hds_agent::settings;
@@ -402,24 +402,17 @@ fn project_add(cfg: &Config, args: &[String]) -> i32 {
         eprintln!("agent project add: папка проекта не найдена: {path}");
         return 1;
     }
-    let name = crate::cmd::agent::flag_val(args, "--name")
-        .filter(|n| !n.trim().is_empty())
-        .or_else(|| {
-            dir.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .filter(|n| !n.trim().is_empty())
-        })
-        .unwrap_or_else(|| id.clone());
-    let project = Project {
-        id: id.clone(),
-        name: name.clone(),
-        path,
-        provider: crate::cmd::agent::flag_val(args, "--provider")
-            .unwrap_or_else(|| DEFAULT_PROVIDER.to_string()),
-        model: crate::cmd::agent::flag_val(args, "--model")
-            .unwrap_or_else(|| DEFAULT_MODEL.to_string()),
-        created: crate::support::now_epoch() as i64,
-    };
+    let name = crate::cmd::agent::flag_val(args, "--name").filter(|n| !n.trim().is_empty());
+    let provider = crate::cmd::agent::flag_val(args, "--provider");
+    let model = crate::cmd::agent::flag_val(args, "--model");
+    let project = projects::create(
+        &id,
+        &path,
+        name.as_deref(),
+        provider.as_deref(),
+        model.as_deref(),
+    );
+    let name = project.name.clone();
     let provider = project.provider.clone();
     let model = project.model.clone();
     let path = project.path.clone();

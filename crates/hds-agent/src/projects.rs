@@ -158,6 +158,39 @@ fn same_or_inside(child: &Path, root: &Path) -> bool {
     !r.is_empty() && c.len() >= r.len() && c[..r.len()] == r[..]
 }
 
+/// Сборка записи проекта: имя по умолчанию — из папки (или id), провайдер/модель —
+/// [`DEFAULT_PROVIDER`]/[`DEFAULT_MODEL`], `created` — сейчас.
+///
+/// Единый кусок для CLI (`hds agent project add`) и UI (`POST /api/agent/projects`,
+/// V2-31). Проверку входа каждый вызывающий делает свою (у UI она строже, у CLI —
+/// нет), поэтому здесь только сборка: [`add`] ниже всё равно провалидирует запись.
+pub fn create(
+    id: &str,
+    path: &str,
+    name: Option<&str>,
+    provider: Option<&str>,
+    model: Option<&str>,
+) -> Project {
+    let name = name
+        .filter(|n| !n.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.trim().is_empty())
+        })
+        .unwrap_or_else(|| id.to_string());
+    Project {
+        id: id.to_string(),
+        name,
+        path: path.to_string(),
+        provider: provider.unwrap_or(DEFAULT_PROVIDER).to_string(),
+        model: model.unwrap_or(DEFAULT_MODEL).to_string(),
+        created: hds_core::timefmt::now_epoch() as i64,
+    }
+}
+
 /// Добавить проект (с проверкой идентификатора D21 и уникальности пути).
 pub fn add(cfg: &Config, project: Project) -> Result<(), String> {
     validate(cfg, &project)?;
@@ -254,6 +287,36 @@ mod tests {
         assert!(!projects.remove("P0001"));
         assert_eq!(projects.projects.len(), 1);
         assert_eq!(projects.projects[0].id, "P0002");
+    }
+
+    /// V2-31: `create` — дефолты провайдера/модели и fallback имени
+    /// (явное имя → имя папки → id).
+    #[test]
+    fn create_fills_defaults_and_name_fallback() {
+        let plain = create("P0007", "C:/work/tender", None, None, None);
+        assert_eq!(plain.id, "P0007");
+        assert_eq!(plain.name, "tender");
+        assert_eq!(plain.path, "C:/work/tender");
+        assert_eq!(plain.provider, DEFAULT_PROVIDER);
+        assert_eq!(plain.model, DEFAULT_MODEL);
+        assert!(plain.created > 0);
+
+        let named = create(
+            "P0008",
+            "C:/work/two",
+            Some("Заказ"),
+            Some("openai"),
+            Some("m"),
+        );
+        assert_eq!(named.name, "Заказ");
+        assert_eq!(named.provider, "openai");
+        assert_eq!(named.model, "m");
+
+        // Пустое имя — не имя: берём папку, а если и её нет — идентификатор.
+        let dash = create("P0009", "C:/work/", Some("   "), None, None);
+        assert_eq!(dash.name, "work");
+        let no_dir = create("P0010", "", None, None, None);
+        assert_eq!(no_dir.name, "P0010");
     }
 
     #[cfg(windows)]

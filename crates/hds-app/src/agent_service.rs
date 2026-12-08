@@ -201,36 +201,18 @@ pub fn project_add_json(cfg: &Config, body: &str) -> Reply {
         .get("name")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            dir.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .filter(|n| !n.trim().is_empty())
-        })
-        .unwrap_or_else(|| id.clone());
+        .filter(|s| !s.is_empty());
     let provider = value
         .get("provider")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_PROVIDER)
-        .to_string();
+        .filter(|s| !s.is_empty());
     let model = value
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_MODEL)
-        .to_string();
-    let project = projects::Project {
-        id: id.clone(),
-        name,
-        path,
-        provider,
-        model,
-        created: hds_core::timefmt::now_epoch() as i64,
-    };
+        .filter(|s| !s.is_empty());
+    let project = projects::create(&id, &path, name, provider, model);
     if let Err(e) = projects::add(cfg, project.clone()) {
         return err(500, e);
     }
