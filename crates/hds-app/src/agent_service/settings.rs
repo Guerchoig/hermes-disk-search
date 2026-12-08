@@ -16,8 +16,6 @@ use crate::agent_session;
 
 use super::{err, field_bool, field_str, field_u64, ok, Reply, DEFAULT_PROVIDER};
 
-/// Больше этого журнал не читаем (штатный ротируется при 1 МБ).
-const JOURNAL_MAX_BYTES: u64 = 4 * 1024 * 1024;
 // --- Настройки агента (A5.6): провайдер/модель/ключ, фильтр, MCP ----------
 
 /// Пределы числовых настроек панели: вне диапазона — 400, а не тихая подмена.
@@ -590,6 +588,9 @@ pub fn history_clear_json(cfg: &Config, body: &str) -> Reply {
 }
 
 /// Последние `n` строк файла; нет файла или слишком большой — пусто.
+/// Больше этого журнал не читаем (штатный ротируется при 1 МБ).
+const JOURNAL_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
 pub(super) fn tail_lines(path: &Path, n: usize) -> Vec<String> {
     let Ok(meta) = std::fs::metadata(path) else {
         return Vec::new();
