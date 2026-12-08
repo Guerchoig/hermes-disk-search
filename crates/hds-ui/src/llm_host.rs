@@ -180,8 +180,8 @@ pub fn llm_host_restart() -> Value {
         }
     };
     // M2 T2: pid-файл резидента — в каталоге состояния (server — ProgramData).
-    // Конфиг уже прочитан выше: второй `load()` подряд (до цикла ожидания) ничего
-    // не добавлял — контроль фазы D, `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §9.
+    // Конфиг уже прочитан выше: повторное чтение подряд (до цикла ожидания) ничего
+    // не добавляло — контроль фазы D, `ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md` §9.
     let pid_file = hds_core::config::state_dir(&cfg)
         .join("data")
         .join("llm-host.pid");
