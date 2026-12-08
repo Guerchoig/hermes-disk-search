@@ -53,7 +53,10 @@ fn body_err(msg: &str) -> Reply {
 }
 
 /// GET /api/access/users — пользователи (без хэшей) + корни → проекты.
-pub(crate) fn access_users_json(access_path: Option<&std::path::Path>) -> Value {
+pub(crate) fn access_users_json(
+    access_path: Option<&std::path::Path>,
+    cfg: &hds_core::error::Result<Config>,
+) -> Value {
     let users: Vec<Value> = match access_load(access_path) {
         Ok(a) => a
             .users
@@ -67,9 +70,10 @@ pub(crate) fn access_users_json(access_path: Option<&std::path::Path>) -> Value 
             .collect(),
         Err(e) => return json!({ "error": e }),
     };
-    let roots = load()
+    let roots = cfg
+        .as_ref()
         .ok()
-        .map(|c| hds_core::roots::roots_from_cfg(&c))
+        .map(hds_core::roots::roots_from_cfg)
         .unwrap_or_default();
     json!({
         "users": users,
@@ -81,10 +85,14 @@ pub(crate) fn access_users_json(access_path: Option<&std::path::Path>) -> Value 
 }
 
 /// GET /api/access/projects — список проектов (по корням конфига).
-pub(crate) fn access_projects_json(_access_path: Option<&std::path::Path>) -> Value {
-    let roots = load()
+pub(crate) fn access_projects_json(
+    _access_path: Option<&std::path::Path>,
+    cfg: &hds_core::error::Result<Config>,
+) -> Value {
+    let roots = cfg
+        .as_ref()
         .ok()
-        .map(|c| hds_core::roots::roots_from_cfg(&c))
+        .map(hds_core::roots::roots_from_cfg)
         .unwrap_or_default();
     json!({
         "projects": roots
@@ -268,6 +276,16 @@ pub(crate) fn access_token_revoke(body: &str, access_path: Option<&std::path::Pa
 /// `token_sha256`, в аудит — факт операции (`admin_op`, общий блок POST) без токена.
 /// TTL: `ttl_days` из тела либо `access.token_ttl_days` конфига.
 pub fn access_token_new(body: &str, access_path: Option<&std::path::Path>) -> Reply {
+    access_token_new_with(body, access_path, &load())
+}
+
+/// То же с уже прочитанным конфигом (V2-25): TTL по умолчанию берётся из
+/// `access.token_ttl_days`; нечитаемый конфиг — `DEFAULT_TOKEN_TTL_DAYS`.
+pub(crate) fn access_token_new_with(
+    body: &str,
+    access_path: Option<&std::path::Path>,
+    cfg: &hds_core::error::Result<Config>,
+) -> Reply {
     let v = serde_json::from_str::<Value>(body).unwrap_or(Value::Null);
     let login = match body_str(&v, "user") {
         Some(l) => l,
@@ -278,9 +296,9 @@ pub fn access_token_new(body: &str, access_path: Option<&std::path::Path>) -> Re
         .and_then(|x| x.as_u64())
         .filter(|d| *d > 0)
         .unwrap_or_else(|| {
-            load()
+            cfg.as_ref()
                 .ok()
-                .map(|c| hds_core::access::token_ttl_days(&c))
+                .map(hds_core::access::token_ttl_days)
                 .unwrap_or(hds_core::access::DEFAULT_TOKEN_TTL_DAYS)
         });
     let mut acc = match access_load(access_path) {

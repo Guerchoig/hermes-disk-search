@@ -35,8 +35,17 @@ pub fn services_json_profile(profile: config::Profile) -> Value {
 
 /// `GET /api/services` — профиль берётся из конфига.
 pub fn services_json() -> Value {
-    let cfg = load().unwrap_or(Config::Null);
-    services_json_profile(config::profile(&cfg))
+    services_json_with(&load())
+}
+
+/// То же с уже прочитанным конфигом (V2-25). Нечитаемый конфиг — `Config::Null`,
+/// а значит профиль `desktop` (прежняя семантика `unwrap_or(Config::Null)`).
+pub(crate) fn services_json_with(cfg: &hds_core::error::Result<Config>) -> Value {
+    let profile = match cfg {
+        Ok(c) => config::profile(c),
+        Err(_) => config::profile(&Config::Null),
+    };
+    services_json_profile(profile)
 }
 
 /// `POST /api/services {role, action}` — валидация входа и выполнение (контракт §3.2).
@@ -44,6 +53,15 @@ pub fn services_json() -> Value {
 /// Неизвестная роль/действие → `400 {error, hint}` (до профиля, без SCM). Дальше —
 /// профиль/права (§3.5); сам POST уже под admin-гейтом/CSRF/аудитом `admin_op`.
 pub fn services_action_json(body: &str) -> Reply {
+    services_action_json_with(body, &load())
+}
+
+/// То же с уже прочитанным конфигом (V2-25). Валидация роли/действия идёт **до**
+/// разбора конфига: неизвестная роль → `400` даже при битом YAML.
+pub(crate) fn services_action_json_with(
+    body: &str,
+    cfg: &hds_core::error::Result<Config>,
+) -> Reply {
     let v = serde_json::from_str::<Value>(body).unwrap_or(Value::Null);
     let role_raw = v.get("role").and_then(|x| x.as_str()).unwrap_or("").trim();
     let action = v
@@ -73,8 +91,11 @@ pub fn services_action_json(body: &str) -> Reply {
             .to_string(),
         );
     }
-    let cfg = load().unwrap_or(Config::Null);
-    services_action_profile(config::profile(&cfg), role, action)
+    let profile = match cfg {
+        Ok(c) => config::profile(c),
+        Err(_) => config::profile(&Config::Null),
+    };
+    services_action_profile(profile, role, action)
 }
 
 /// `POST /api/services` для явного профиля (тесты desktop без SCM).

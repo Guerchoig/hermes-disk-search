@@ -6,13 +6,18 @@ use hds_core::config::load;
 use serde_json::{json, Value};
 
 use crate::{
-    access_projects_json, access_token_new, access_token_revoke, access_user_add, access_user_del,
-    access_user_grant, access_user_passwd, access_users_json, ask_json, body_list, chat_model_json,
-    chat_model_set_json, cline_sync_json, config_edit, diagnostics_json, index_action, json_ok,
-    llm_host_restart, llm_job_finish, llm_job_json, llm_job_start, mcp_http_action,
-    mcp_http_status, middleware, page, qp, search_json, services_action_json, services_json,
-    status_json, transcribe, tree, ui_login, user, watch_json, watch_status, Reply, ReqHeaders,
+    access_projects_json, access_token_revoke, access_user_add, access_user_del, access_user_grant,
+    access_user_passwd, access_users_json, ask_json, body_list, chat_model_set_json, config_edit,
+    diagnostics_json_with, index_action, json_ok, llm_host_restart, llm_job_finish, llm_job_json,
+    llm_job_start, middleware, page, qp, search_json, status_json, transcribe, tree, ui_login,
+    user, watch_json, watch_status, Reply, ReqHeaders,
 };
+
+// V2-24/V2-25: обработчики с готовым конфигом берутся из своих модулей.
+use crate::access::access_token_new_with;
+use crate::chat_model::chat_model_json_with;
+use crate::daemons::{cline_sync_json_with, mcp_http_action_with, mcp_http_status_with};
+use crate::services::{services_action_json_with, services_json_with};
 
 #[cfg(feature = "anonymize")]
 use crate::anonymize;
@@ -83,6 +88,12 @@ pub fn route_full(
 ) -> Reply {
     let stripped = ui_strip_prefix(path.trim_end_matches('/'));
     let p = stripped.as_str();
+    // V2-25: конфиг на запрос — лениво и не более одного раза. Страница `/`,
+    // статика и пользовательские GET его не требуют, поэтому читаем по первому
+    // обращению, а не в начале. Аудит ниже читает файл **заново** (см. комментарий
+    // там): POST-маршруты могут менять `config.yaml` в этом же запросе.
+    let cfg_cell = std::cell::OnceCell::new();
+    let cfg = || cfg_cell.get_or_init(load);
     let is_login = method == "POST" && p == "/api/auth/login";
     let user_route = is_user_route(p);
     let (server_mode, ctx) = if is_login {
@@ -144,11 +155,11 @@ pub fn route_full(
                 qp(query, "walk").is_some(),
                 qp(query, "refresh").is_some(),
             )),
-            ("GET", "/api/diagnostics") => json_ok(diagnostics_json()),
+            ("GET", "/api/diagnostics") => json_ok(diagnostics_json_with(cfg())),
             ("GET", "/api/watch/daemon") => json_ok(watch_status()),
-            ("GET", "/api/chat-model") => json_ok(chat_model_json()),
-            ("GET", "/api/mcp-http") => json_ok(mcp_http_status()),
-            ("GET", "/api/services") => json_ok(services_json()),
+            ("GET", "/api/chat-model") => json_ok(chat_model_json_with(cfg())),
+            ("GET", "/api/mcp-http") => json_ok(mcp_http_status_with(cfg())),
+            ("GET", "/api/services") => json_ok(services_json_with(cfg())),
             ("GET", "/api/llm-host/job") => json_ok(llm_job_json()),
             ("GET", "/api/transcribe/daemon") => json_ok(transcribe::daemon_status()),
             ("GET", "/api/transcribe/list") => json_ok(transcribe::list_json()),
@@ -178,8 +189,8 @@ pub fn route_full(
             #[cfg(feature = "anonymize")]
             ("GET", "/api/anonymize/status") => json_ok(anonymize::status_json()),
             ("GET", "/api/config") => json_ok(config_edit::get_config()),
-            ("GET", "/api/access/users") => json_ok(access_users_json(access_path)),
-            ("GET", "/api/access/projects") => json_ok(access_projects_json(access_path)),
+            ("GET", "/api/access/users") => json_ok(access_users_json(access_path, cfg())),
+            ("GET", "/api/access/projects") => json_ok(access_projects_json(access_path, cfg())),
             ("GET", "/api/search") => {
                 let q = qp(query, "q").unwrap_or_default();
                 if q.trim().is_empty() {
@@ -244,8 +255,8 @@ pub fn route_full(
                     "/api/access/user/passwd" => access_user_passwd(body, access_path),
                     "/api/access/user/grant" => access_user_grant(body, access_path),
                     "/api/access/token/revoke" => access_token_revoke(body, access_path),
-                    "/api/access/token/new" => access_token_new(body, access_path),
-                    "/api/services" => services_action_json(body),
+                    "/api/access/token/new" => access_token_new_with(body, access_path, cfg()),
+                    "/api/services" => services_action_json_with(body, cfg()),
                     "/api/index/start" => {
                         let full = qp(query, "full")
                             .map(|v| v == "1" || v == "true")
@@ -259,8 +270,11 @@ pub fn route_full(
                         // TR-4.1: в режиме агента корни заданы агентом (D9) —
                         // менять их из настроек нельзя, иначе индекс ушёл бы
                         // за пределы анонимной зоны.
-                        if load()
-                            .map(|c| hds_core::roots::agent_enabled(&c))
+                        // V2-25: берём конфиг запроса (ленивое чтение), он прочитан
+                        // до любых записей в этом же запросе — семантика прежняя.
+                        if cfg()
+                            .as_ref()
+                            .map(hds_core::roots::agent_enabled)
                             .unwrap_or(false)
                         {
                             return (
@@ -316,9 +330,9 @@ pub fn route_full(
                             .and_then(|x| x.as_str())
                             .unwrap_or("status")
                             .to_string();
-                        json_ok(mcp_http_action(&action))
+                        json_ok(mcp_http_action_with(&action, cfg()))
                     }
-                    "/api/cline/sync" => json_ok(cline_sync_json()),
+                    "/api/cline/sync" => json_ok(cline_sync_json_with(cfg())),
                     "/api/config/excludes" => {
                         let paths = body_list(body, "paths");
                         json_ok(config_edit::set_exclude_paths(&paths))
@@ -418,6 +432,9 @@ pub fn route_full(
         }
     })();
     if is_admin_op || is_user_op {
+        // V2-25: аудит читает конфиг **заново**, а не из кэша запроса: POST-маршруты
+        // (`/api/config/*`, `/api/roots/save`) могли только что изменить `config.yaml`,
+        // и запись должна идти по новому содержимому (прежнее поведение).
         if let Some(a) = load()
             .ok()
             .and_then(|c| hds_core::audit::Audit::from_config(&c))
