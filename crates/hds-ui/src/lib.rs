@@ -25,6 +25,7 @@ pub mod agent_session;
 #[cfg(feature = "anonymize")]
 pub mod anonymize;
 pub mod config_edit;
+mod llm_host;
 pub mod middleware;
 pub mod page;
 pub mod routes;
@@ -39,6 +40,11 @@ use hds_app::{IndexService, StartOutcome, WatchAction, WatchMessage, WatchOutcom
 use hds_core::config::{self, db_abs_path, dig, load, project_root, Config, TypedConfig};
 use hds_core::{db, http};
 use serde_json::{json, Value};
+
+use crate::llm_host::{
+    llm_host_addr, llm_host_exe, llm_host_healthy, process_alive, resident_owner_pid,
+    terminate_process,
+};
 
 /// Ответ маршрута: `(статус, content-type, тело)`.
 ///
@@ -342,28 +348,6 @@ pub fn index_action(action: &str, full: bool) -> Value {
     }
 }
 
-/// Базовый `(host, port)` фасада `llm-host` из `chat.base_url`.
-fn llm_host_addr(cfg: &Config) -> Option<(String, u16)> {
-    // Шаг 6 плана: `chat.base_url` из типизированного конфига, `dig` — фолбэк.
-    let base = match typed(cfg) {
-        Some(t) => t.chat().base_url.clone(),
-        None => dig(cfg, "chat.base_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("http://127.0.0.1:8010/v1")
-            .to_string(),
-    };
-    hds_app::domain::split_base(&base)
-        .ok()
-        .map(|(h, p, _)| (h, p))
-}
-
-fn llm_host_healthy(host: &str, port: u16, timeout: std::time::Duration) -> bool {
-    matches!(
-        http::request(host, port, "GET", "/health", &[], None, timeout),
-        Ok(r) if (200..300).contains(&r.status)
-    )
-}
-
 // Хелперы запуска процессов живут в `hds-app` (шаг 16 плана) — здесь реэкспорт,
 // чтобы `transcribe.rs` и перезапуск резидента продолжали звать `crate::{…}`.
 pub(crate) use hds_app::process::{find_exe, hds_exe, spawn_detached};
@@ -372,48 +356,6 @@ pub(crate) use hds_app::process::{find_exe, hds_exe, spawn_detached};
 pub(crate) use hds_app::service_control::{
     control_reply, service_state_json, wait_stopped, RESTART_STOP_TIMEOUT,
 };
-
-/// Путь к бинарю резидента `llm_host(.exe)`: рядом с текущим `hds`, иначе
-/// `bin/` → `target/release/` → `target/debug/` (dev-дерево).
-fn llm_host_exe() -> Option<std::path::PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["llm_host.exe", "llm_host"]
-    } else {
-        &["llm_host", "llm_host.exe"]
-    };
-    find_exe(names)
-}
-
-/// pid-файл резидента: `Some(pid)` — процесс жив, `None` — мёртв/мусор.
-///
-/// Компактная копия `hds_llama::resident::owner_pid` (та же логика чтения pid и
-/// проверки живости): hds-ui сознательно не зависит от hds-llama, а кнопке
-/// «Перезапустить llm-host» нужно отличать устаревший pid-файл (резидент упал
-/// нативно и файл не освободил) от живого процесса.
-fn resident_owner_pid(path: &std::path::Path) -> Option<u32> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let pid: u32 = text.trim().parse().ok()?;
-    if pid == 0 || !process_alive(pid) {
-        return None;
-    }
-    Some(pid)
-}
-
-/// Жив ли процесс.
-///
-/// V2-6 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md` §4): реализация одна на
-/// workspace — `hds_platform::process::pid_alive` (`OpenProcess` +
-/// `GetExitCodeProcess`), поэтому `hds-ui` остаётся без `unsafe` и без `tasklist`.
-fn process_alive(pid: u32) -> bool {
-    hds_platform::process::pid_alive(pid)
-}
-
-/// Принудительно завершить процесс резидента (`taskkill /T /F`) — как
-/// `llm_host stop --force`. `false` — не удалось (пусть пользователь действует
-/// вручную).
-fn terminate_process(pid: u32) -> bool {
-    hds_platform::process::terminate(pid)
-}
 
 // --- Демон индексации (`hds watch`): статус и управление из UI -------------------
 
