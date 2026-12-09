@@ -591,6 +591,7 @@ crates/
 
 ### Фаза G — гигиена
 > **Детальный план с проверкой выполнимости по коду — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_G.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_G.md); при расхождении с этим разделом верен детальный файл.**
+> **Исполнена и принята (08.12.2026): `file_parser` — пакет из 5 модулей (2081 → 852/646/494/159/25 строк), 91 служебный `*.md` в `docs/archive/` (корень 180 → 90), `PROJECT_MAP.md` перегенерирован (18 крейтов, 277 рёбер). Приёмка: Python 335 OK, Rust 1076/0/14, `check_readme.py` ok. Отчёт — §9 файла фазы.**
 > Главные поправки: файлов к переносу **91**, а не ~150 (`RELEASE_NOTES_*` и `PLAN_*` остаются); `from .cells import *` в V2-35 не работает — нужны явные импорты; `check_readme.py` править не требуется; `ParsedContent` и `ANON_MARKER`/`PARSER_VERSION` уезжают в `models.py`; `MIGRATION_PLAN_RUST.md` остаётся в корне.
 
 #### V2-35. `file_parser.py` → пакет (часть 1)
