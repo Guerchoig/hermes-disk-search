@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use hds_core::config::Config;
 use hds_core::db;
+use hds_core::embed::Embedder;
 use hds_core::error::{CoreError, Result};
 use hds_index::chunker::Segment;
-use hds_index::embed::Embedder;
 use hds_index::sidecar::{Extractor, TokenLemmatizer};
 use hds_index::watch::{self, WatchEvent, WatchLock, WatchState};
 

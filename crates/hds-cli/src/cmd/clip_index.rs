@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::time::Instant;
 
+use hds_core::embed::vector_blob;
 use hds_core::{config, db};
-use hds_index::vector_blob;
 
 use crate::support::open_conn;
 

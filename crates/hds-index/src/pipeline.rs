@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hds_core::config::{dig, project_root, Config, TypedConfig};
+use hds_core::embed::{vector_blob, Embedder};
 use hds_core::error::Result;
 use hds_core::labels::split_labels;
 use hds_core::roots::{effective_roots as cfg_effective_roots, project_for_path};
@@ -25,7 +26,6 @@ use hds_core::{db, EMB_CONTEXT};
 use serde_json::{json, Value};
 
 use crate::chunker::{make_chunks, Chunk};
-use crate::embed::{vector_blob, Embedder};
 use crate::hash::content_hash;
 use crate::heartbeat::{self, HeartbeatFile};
 use crate::kinds::{self, Kind};

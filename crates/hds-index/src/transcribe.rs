@@ -8,7 +8,7 @@
 //! * аудио-путь кластера требует execution group, поэтому `llm-host` делает это
 //!   через bridge-API (`crates/hds-llama/src/bridge_audio.rs`/`whisper.rs`);
 //! * `hds-index` не зависит от `hds-llama` — общение только по HTTP
-//!   (`hds_core::http`), как с эмбеддингами (`crate::embed`).
+//!   (`hds_core::http`), как с эмбеддингами (`hds_core::embed`).
 //!
 //! [`MediaRouter`] — обёртка-`Extractor`: для вида `media` зовёт фасад, для всех
 //! прочих видов делегирует Python-воркеру (`crate::sidecar`). Так боевой путь
@@ -25,13 +25,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hds_core::config::{dig, project_root, Config, TypedConfig};
+use hds_core::embed::split_base;
 use hds_core::error::{CoreError, Result};
 use hds_core::http;
 use hds_transcribe::Settings;
 use serde_json::json;
 
 use crate::chunker::Segment;
-use crate::embed::split_base;
 use crate::kinds;
 use crate::sidecar::Extractor;
 

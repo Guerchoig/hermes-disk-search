@@ -14,7 +14,6 @@
 
 pub mod autotranscribe;
 pub mod chunker;
-pub mod embed;
 pub mod hash;
 pub mod heartbeat;
 pub mod kinds;
@@ -33,7 +32,6 @@ pub use autotranscribe::{
     Decision, Disposal, FileMeta, Manifest, ManifestEntry, QJob, SkipReason,
 };
 pub use chunker::{make_chunks, Chunk, Segment, DEFAULT_OVERLAP, DEFAULT_SIZE};
-pub use embed::{vector_blob, Embedder};
 pub use hash::{content_hash, hash_of_parts, HASH_WINDOW};
 pub use heartbeat::{index_running, session_state, HeartbeatFile, SessionState};
 pub use kinds::{kind_of, Kind, MEDIA_KINDS};

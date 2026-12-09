@@ -691,6 +691,23 @@ watcher'у снять lock). Варианты:
 
 ## B-13 — реэкспорт `hds_core::embed` в `hds-index` держится ради тестов
 
+> **Статус: сделано.** `crates/hds-index/src/embed.rs` удалён (файл был одной строкой
+> `pub use hds_core::embed::*;`), вместе с ним ушли `pub mod embed;` и
+> `pub use embed::{vector_blob, Embedder};` в `crates/hds-index/src/lib.rs`. Потребителей
+> оказалось **тринадцать**, а не пять (бэклог называл только тесты `hds-index`):
+> внутренние `crate::embed::` в `pipeline.rs`, `transcribe.rs` (плюс doc-строка),
+> `watch.rs`; 5 тестов `hds-index`; 2 теста `hds-search` (`hds-index` там —
+> dev-зависимость, V2-13); прод-код `hds-app/src/context.rs`, `hds-cli/src/support.rs`,
+> `hds-cli/src/cmd/clip_index.rs`. Все переведены на путь модуля-источника
+> `hds_core::embed::{Embedder, vector_blob, split_base}`; `Cargo.toml` не менялись
+> (`hds-core` и так обычная зависимость этих крейтов). `Sidecar`/`Lemmatizer`/`Extractor`
+> остались в `hds-index::sidecar` — это реализации, а не порты. Поведение не менялось:
+> прогон `hds-index`/`hds-search`/`hds-app`/`hds-cli` — 285 passed / 0 failed,
+> `cargo check --workspace --all-targets` и `clippy -D warnings` — чисто,
+> `check_readme.py` — `[ok]` (372 файла: на один `.rs` меньше). Остаток:
+> `PROJECT_MAP.md` §2 всё ещё перечисляет удалённый файл — карта перегенерируется
+> отдельным docs-шагом (вопрос владельцу в `G2_PLAN.md` §8 п. 2).
+
 **Зачем.** После V2-12/V2-13 `crates/hds-index/src/embed.rs` — одна строка
 `pub use hds_core::embed::*;`. Прод-потребителей у прежнего пути нет: `hds-search`
 переключён на `hds_core` (V2-13), а `hds-app`/`hds-cli` берут `Embedder` из

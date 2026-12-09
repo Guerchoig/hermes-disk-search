@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use hds_core::config::{self, dig, Config, TypedConfig};
 use hds_core::db;
+use hds_core::embed::Embedder;
 use hds_core::error::{CoreError, Result};
-use hds_index::{Embedder, Sidecar};
+use hds_index::Sidecar;
 
 // Дата-время переехала в `hds_core::timefmt` (A4.4 — одна реализация на
 // workspace); реэкспорт сохраняет прежний путь `hds_cli::support::…`.

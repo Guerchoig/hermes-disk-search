@@ -26,8 +26,8 @@ use std::sync::Arc;
 
 use hds_core::config::{self, db_abs_path, dig, load, project_root, Config};
 use hds_core::db::{self, DbOptions};
+use hds_core::embed::Embedder;
 use hds_core::error::Result;
-use hds_index::Embedder;
 use rusqlite::Connection;
 
 use crate::sidecar_pool::{PooledSidecar, SidecarPool};

@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use hds_core::config::Config;
-use hds_index::{Embedder, Lemmatizer, Sidecar};
+use hds_core::embed::Embedder;
+use hds_index::{Lemmatizer, Sidecar};
 use hds_search::search;
 use serde_json::Value as J;
 

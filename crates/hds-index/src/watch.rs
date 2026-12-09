@@ -27,9 +27,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hds_core::config::{dig, project_root, Config, TypedConfig};
 use hds_core::db;
+use hds_core::embed::Embedder;
 use hds_core::error::Result;
 
-use crate::embed::Embedder;
 use crate::pipeline;
 use crate::sidecar::{Extractor, Lemmatizer};
 

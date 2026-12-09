@@ -484,7 +484,7 @@ G2 не меняет состав `Cargo.toml`, фичи и установщик
 
 | Шаг | Коммит | Отклонения / что обнаружено | Проверка |
 |---|---|---|---|
-| B-13 | — | — | — |
+| B-13 | `230aa5f1` | Отклонений от §4 нет; подтвердилось расширение объёма: потребителей **13**, а не 5 (внутренние `crate::embed` в `pipeline.rs`, `transcribe.rs` + doc-строка, `watch.rs`; 5 тестов `hds-index`; 2 теста `hds-search`; `hds-app/src/context.rs`, `hds-cli/src/support.rs`, `hds-cli/src/cmd/clip_index.rs`). Импорты разложены сразу в алфавитном порядке, поэтому `cargo fmt --all` ничего не переставил (`git diff --stat` — ровно ожидаемые строки). `Cargo.toml` не трогались. `backlog` — блок «Статус: сделано» с уточнением про 13 потребителей и остатком про `PROJECT_MAP.md` | `git grep 'hds_index::embed' -- crates` → осталась одна строка `hds-core/src/config/schema.rs:172` (это B-14, следующий шаг), в коде — 0; `git grep 'pub use embed' -- crates/hds-index` → пусто; `git grep 'crate::embed' -- crates/hds-index` → пусто; `Test-Path crates/hds-index/src/embed.rs` → False; `cargo fmt --all -- --check` → exit 0; `cargo clippy --workspace --all-targets -- -D warnings` → `Finished` 4,36 с, 0 замечаний; `cargo check --workspace --all-targets` → `Finished`; `cargo test -p hds-index -p hds-search -p hds-app -p hds-cli` → 44 набора, **285 passed / 0 failed**; `cargo check -p hds-cli --no-default-features --features server,anonymize` → `Finished` 2,05 с и `cargo check -p hds-cli` → `Finished` 2,01 с; `cargo test -p hds-ui --no-default-features --features server --test server_routes` → **1 passed / 0 failed**; `python tools/docs/check_readme.py` → `[ok]`, 372 файла (было 373 — минус `embed.rs`), 36 глав |
 | B-14 | — | — | — |
 | B-16 | — | — | — |
 | B-17 | — | — | — |
