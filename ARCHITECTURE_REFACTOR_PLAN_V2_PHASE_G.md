@@ -778,7 +778,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installers\build_sidecar.ps1
 
 | Шаг | Коммит | Отклонения / что обнаружено | Проверка |
 |---|---|---|---|
-| V2-35 | | | |
+| V2-35 | `d4b1595a` | Отклонений от §4 по сути нет; два уточнения, оба уже были в §2: (1) блок `models.py` — строки **27–33** вместе с декоратором `@dataclass` (иначе `TypeError: ParsedContent() takes no arguments`); (2) в подпакете относительный импорт стал `from ..settings import logger` (§2 п. 13). Тела перенесены **байт-в-байт**: программная сверка блоков 27–33, 36–186, 662–671, 189–660, 674–1113, 1116–1742, 1746–2081 — каждый найден ровно один раз в своём файле (IDENTICAL). Файлы: `__init__.py` 1915 строк (остались `FileParser`, DOCX/XML и картинки до V2-36), `cells.py` 159, `models.py` 25. `from datetime import date, datetime` в шапке `__init__` пока оставлен (уйдёт при обрезке шапки в V2-36) — осознанно, чтобы не смешивать перенос и чистку | `unittest discover sidecar/tests` (venv 3.12.14) → **335 OK (skipped=2)**, exit 0 — совпадает с базовой линией §5.3; `compileall -q file_parser` → exit 0; `from hds_anonymize.file_parser import ANON_MARKER, PARSER_VERSION, ParsedContent, FileParser, FileAssembler, read_anon_marker, image_map_for_path, strip_body_images, restore_images, restore_doc_props` → `import ok anonymizer_proxy/parser:3 3`; `import hds_anonymize.worker` → `worker ok`; `Get-ChildItem file_parser` → `__init__, cells, models` |
 | V2-36 | | | |
 | V2-37 | | | |
 | V2-38 | | | |
