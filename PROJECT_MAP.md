@@ -27,12 +27,12 @@
 | Показатель | Значение |
 |---|---|
 | Языки | Rust (ядро, CLI, UI, MCP, движок), Python (sidecar-воркеры), TypeScript (воркер агента), PowerShell (установка/обслуживание) |
-| Крейтов Rust | 15 (`crates/*`), из них библиотечных 14 + `hds-cli` (бинарь) |
-| Файлов в git | 907: `.rs` 310, `.py` 131, скриптов 55, `.md` 195 |
-| Портативные рантаймы вне git | 166 818 файлов, ~85,4 ГиБ: Node 24.18 + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,5 ГБ, модели 989 МБ, `target/` 68 ГБ (§1.4) |
+| Крейтов Rust | 18 (`crates/*`), из них библиотечных 17 + `hds-cli` (бинарь) |
+| Файлов в git | 950: `.rs` 335, `.py` 127, `.md` 206, скриптов 68 (`.ps1` 50, `.cmd` 5, `.sh`/`.command` 13) |
+| Портативные рантаймы вне git | 82 975 файлов, ~15,7 ГиБ: Node.js + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,5 ГБ, модели 1,0 ГБ, `target/` 3,5 ГБ (§1.4) |
 | Бинари | `hds.exe` (`hds-cli`), `hds_mcp.exe`, `llm_host.exe` (`hds-llama`) |
 | Циклов в модульном графе | **0**: цикл `hds-mcp::server ↔ hds-mcp::schema` закрыт — `Scope` вынесен в `crates/hds-mcp/src/scope.rs` |
-| God-object кандидаты (топ-5, §4.3) | `hds-core::config` (1335 LOC), `hds-llama::host` (1144), `hds-agent::mirror` (1952), `hds-agent::registry_db` (887), `hds-app::agent_session` (1917) |
+| God-object кандидаты (топ-5, §4.3) | `hds-core::config` (1325 LOC), `hds-llama::host` (1128), `hds-agent::mirror` (1952), `hds-agent::registry_db` (887), `hds-llama::dispatch` (1178) |
 | Состояние | `index.db`, `data/anonymize.db`, `data/agent/registry/<P>.db`, `data/access.yaml`, `data/agent/{projects,secrets}.json` |
 
 ---
@@ -47,7 +47,7 @@
 | `hds mcp-http` | `127.0.0.1:8787`, `/mcp` и `/mcp/agent/<P>` | MCP-сервер для ассистентов (Cline/Hermes), проектный маршрут агента | `crates/hds-mcp` |
 | `llm_host` | `8010` чат (+ фасад), `8011` эмбеддинги, `8012` реранк, `/internal/*` | резидент: роли LLM/ASR/диаризации, диспетчер VRAM, аренда GPU для анонимизации | `crates/hds-llama/src/bin/llm_host*.rs` |
 | `hds watch` | без порта (файлы `watch.lock`, `index.stop`) | демон слежения и дозаписи индекса | `crates/hds-index/src/watch.rs` |
-| `hds agent sync --all` | без порта (`<P>\agent-state\sync.lock`) | демон-зеркало «папка проекта ↔ workspace» | `crates/hds-cli/src/cmd/agent_sync.rs`, `crates/hds-agent/src/mirror.rs` |
+| `hds agent sync --all` | без порта (`<P>\agent-state\sync.lock`) | демон-зеркало «папка проекта ↔ workspace» | `crates/hds-app/src/agent_sync.rs` (V2-30), `crates/hds-agent/src/mirror/mod.rs` |
 | `hds transcribe-watch` | `transcribe.lock`, `transcribe.stop` | конвейер «входящие → расшифровка» | `crates/hds-index/src/autotranscribe.rs` |
 | sidecar-воркеры | stdio, JSON-RPC 2.0 NDJSON | извлечение текста, анонимизация, транскрибация | `sidecar/hds_extract`, `sidecar/hds_anonymize`, `sidecar/hds_transcribe` |
 | Node-воркер агента | stdio, NDJSON | ядро `@cline/sdk` внутри анонимной зоны | `sidecar/hds_agent` |
@@ -96,13 +96,13 @@ sidecar-воркеров, скачанные модели, состояние (d
 | `sidecar\venv-anonymize` | 24725 | 3395.4 | Python venv of the anonymization worker (NER, office) |
 | `sidecar\venv-transcribe` | 42832 | 7701.2 | Python venv of the transcription worker (ASR, diarization) |
 | `models` | 19 | 989.1 | Local models downloaded by installers |
-| `data` | 15 | 0.1 | Runtime state: label DB, logs, auto-transcribe artifacts, bench DB |
-| `dist` | 0 | 0 | Staged release trees and archives built by installers |
+| `data` | 18 | 0.4 | Runtime state: label DB, logs, auto-transcribe artifacts, bench DB |
+| `dist` | 13 | 50.5 | Staged release trees and archives built by installers |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts |
-| `tools\parity\out` | 4619 | 5126.3 | Bench outputs and vendored portable Python for sidecar checks |
-| `target` | 85808 | 69787.8 | Cargo build artifacts (debug + release binaries) |
+| `tools\parity\out` | 52 | 1.2 | Bench outputs and vendored portable Python for sidecar checks |
+| `target` | 6516 | 3546.3 | Cargo build artifacts (debug + release binaries) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
-| **total** | **166818** | **87420.1** | these directories are outside git |
+| **total** | **82975** | **16104.2** | these directories are outside git |
 
 #### 1.4.2 `sidecar\node` - portable Node.js
 
@@ -183,8 +183,11 @@ torch_index=https://download.pytorch.org/whl/cu128
 
 | File | MB |
 |---|---|
-| `data\anonymize.db-shm` | 0 |
-| `data\anonymize.db` | 0 |
+| `data\anonymize.db` | 0.3 |
+| `data\_anon_test_backup_20261204-153033\anonymize.db-shm` | 0 |
+| `data\_anon_test_backup_20261204-153033\anonymize.db` | 0 |
+| `data\anonymize.db.v1-20261204-153057.bak` | 0 |
+| `data\_anon_test_backup_20261204-153033\config.yaml` | 0 |
 | `data\config.yaml.bak-20261001` | 0 |
 | `data\access.example.yaml` | 0 |
 | `data\auto-transcribe\frag60-2.speakers.json` | 0 |
@@ -197,44 +200,22 @@ torch_index=https://download.pytorch.org/whl/cu128
 | `data\llm-host.heartbeat.json` | 0 |
 | `data\anonymized\doc.anonymized.txt` | 0 |
 | `data\llm-host.pid` | 0 |
-| `data\anonymize.db-wal` | 0 |
+| `data\_anon_test_backup_20261204-153033\anonymize.db-wal` | 0 |
 
 #### 1.4.8 `dist` - staged release trees and archives
 
 | Entry | MB | Kind |
 |---|---|---|
-| `engine-patch-v2` | 132.2 | staged tree (10 files) |
-| `hds-0.1.0-windows-x64` | 58 | staged tree (46 files) |
-| `hds-0.1.0-windows-x64.zip` | 20.5 | archive |
-| `hds-0.1.0-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-0.19.0-windows-x64.zip` | 234.7 | archive |
-| `hds-0.19.0-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-0.20.0-windows-x64` | 74.5 | staged tree (68 files) |
-| `hds-0.20.0-windows-x64.zip` | 34.1 | archive |
-| `hds-0.20.0-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-1.0.1-windows-x64` | 63.1 | staged tree (61 files) |
-| `hds-1.0.1-windows-x64.zip` | 22.8 | archive |
-| `hds-1.0.1-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-client-0.0.0-a37-windows-x64` | 34.2 | staged tree (11 files) |
-| `hds-client-0.0.0-a37-windows-x64.zip` | 12.3 | archive |
-| `hds-client-0.0.0-a37-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-client-0.18.0-windows-x64` | 31.3 | staged tree (10 files) |
-| `hds-client-0.18.0-windows-x64.zip` | 11.3 | archive |
-| `hds-client-0.18.0-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-client-0.20.0-windows-x64` | 31.5 | staged tree (11 files) |
-| `hds-client-0.20.0-windows-x64.zip` | 11.3 | archive |
-| `hds-client-0.20.0-windows-x64.zip.sha256.txt` | 0 | checksum |
-| `hds-client-0.27.1-windows-x64.zip` | 13.2 | archive |
-| `hds-client-0.27.1-windows-x64.zip.sha256.txt` | 0 | checksum |
-
-
+| `hds-client-0.0.0-test-windows-x64` | 37.1 | staged tree (11 files) |
+| `hds-client-0.0.0-test-windows-x64.zip` | 13.4 | archive |
+| `hds-client-0.0.0-test-windows-x64.zip.sha256.txt` | 0 | checksum |
 
 #### 1.4.9 Build artifacts and other non-git directories
 
 | Directory | Files | Size, MB | What |
 |---|---|---|---|
-| `target` | 85808 | 69787.8 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
-| `tools\parity\out` | 4619 | 5126.3 | Bench outputs, vendored portable Python for sidecar checks, spike sandboxes |
+| `target` | 6516 | 3546.3 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
+| `tools\parity\out` | 52 | 1.2 | Bench outputs, vendored portable Python for sidecar checks, spike sandboxes |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts (logs, downloads) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
 | `assets` | 4 | 0.1 | Icons used by shortcuts and the UI |
@@ -248,18 +229,16 @@ Release binaries in `target\release`:
 
 | Binary | MB | Built |
 |---|---|---|
-| `hds.exe` | 36.6 | 2026-12-01 16:12 |
-| `hds_mcp.exe` | 31.2 | 2026-12-01 16:26 |
-| `llm_host.exe` | 25.5 | 2026-12-01 16:26 |
-| `llm_host_facade.exe` | 25.4 | 2026-12-01 16:26 |
-| `llm_host_status.exe` | 23.2 | 2026-12-01 16:26 |
-| `llm_host_dispatch.exe` | 23 | 2026-12-01 16:26 |
+| `hds.exe` | 37 | 2026-12-08 20:16 |
+| `hds_mcp.exe` | 31.4 | 2026-12-08 20:16 |
+| `llm_host.exe` | 25.5 | 2026-12-08 15:38 |
 | `vram_budget.exe` | 23 | 2026-12-01 16:26 |
 | `kv_probe.exe` | 22.9 | 2026-12-01 16:26 |
-| `llm_host_plan.exe` | 22.8 | 2026-12-01 16:26 |
 | `chat_probe.exe` | 22.8 | 2026-12-01 16:26 |
-
-
+| `gguf_dump.exe` | 22.7 | 2026-12-01 16:26 |
+| `a1_device_probe.exe` | 22.6 | 2026-12-01 16:26 |
+| `a7_multiinstance_probe.exe` | 22.6 | 2026-12-01 16:26 |
+| `asr_lang_probe.exe` | 22.5 | 2026-12-01 16:26 |
 
 ## 2. Дерево файлов и модулей
 
@@ -275,7 +254,8 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 (`models`, `data`, `dist`, `target`, `tools\parity\out`) в это дерево не входят — они описаны
 в §1.4.
 
-### crates/hds-agent - 18846 lines, 32 files
+
+### crates/hds-agent - 18909 lines, 32 files
 
 Анонимная зона агента — фаза A3 (`PLAN_AGENT_PRIVACY_ZONE.md` §5.3, §5.5, §5.6).
 
@@ -295,7 +275,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-agent\src\mirror\registry.rs` | 86 | 3 | Адаптер реестра: связь записи `ArtifactRegistry` с раскладкой хранения. |
 | `crates\hds-agent\src\mirror\reverse.rs` | 460 | 0 | Обратный путь зеркала: workspace анонимной зоны → папка проекта (A4.3). |
 | `crates\hds-agent\src\paths.rs` | 266 | 6 | Матрица опасных путей (TR-3.4, TR-3.10 а). |
-| `crates\hds-agent\src\projects.rs` | 290 | 15 | Реестр проектов анонимной зоны — `data\agent\projects.json` (TR-8.1). |
+| `crates\hds-agent\src\projects.rs` | 353 | 16 | Реестр проектов анонимной зоны — `data\agent\projects.json` (TR-8.1). |
 | `crates\hds-agent\src\protocol.rs` | 403 | 15 | NDJSON-протокол §4.3 между Rust-стороной (`hds`) и Node-воркером `sidecar/hds_agent/dist/worker.mjs`. |
 | `crates\hds-agent\src\registry.rs` | 728 | 18 | Реестр живых процессов агента — жизненный цикл проекта (TR-3.9, В-16). |
 | `crates\hds-agent\src\registry_db.rs` | 887 | 33 | Реестр артефактов зеркала — `data\agent\registry\<P>.db` (TR-7.2, фаза A4). |
@@ -330,19 +310,26 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-anonymize\tests\client.rs` | 305 | 0 | Тест клиента на mock-воркере (stdlib-only) — изолирует транспорт, типизацию ответов и пропуск progress-нотификаций от реального Python. |
 | `crates\hds-anonymize\tests\settings.rs` | 247 | 0 | Настройки `anonymize.*` → аргументы воркера (§2.6): дефолты, notices, абсолютные пути, профиль. |
 
-### crates/hds-app - 8383 lines, 13 files
+### crates/hds-app - 10313 lines, 20 files
 
 `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1).
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
-| `crates\hds-app\src\agent_service.rs` | 2492 | 41 | Вкладка «Агент» (A5.1): проекты, состояние зеркала и файлы реестра. |
-| `crates\hds-app\src\agent_session.rs` | 1917 | 52 | Состояние вкладки «Агент» (A5.2): реплика, предпросмотр, сессии и кольцевой буфер событий. |
+| `crates\hds-app\src\agent_service\labels.rs` | 485 | 3 | Метки проекта для вкладки «Агент»: список, слияние и разъединение (A5.5). |
+| `crates\hds-app\src\agent_service\mod.rs` | 108 | 9 | Вкладка «Агент» (A5.1): проекты, состояние зеркала и файлы реестра. |
+| `crates\hds-app\src\agent_service\projects.rs` | 355 | 7 | Проекты анонимной зоны для вкладки «Агент»: список, гейт, создание, удаление. |
+| `crates\hds-app\src\agent_service\results.rs` | 923 | 19 | Состояние зеркала, результаты решений и лента событий вкладки «Агент» (A5.1…A5.4). |
+| `crates\hds-app\src\agent_service\settings.rs` | 718 | 7 | Панель настроек агента и очистка истории вкладки «Агент» (A5.6). |
+| `crates\hds-app\src\agent_session\ask.rs` | 191 | 7 | Вопрос агента пользователю: состояние вопроса (`AskState`) и его мост в шлюз (`UiAskUser`), A5.3 §4.3. |
+| `crates\hds-app\src\agent_session\mod.rs` | 1491 | 37 | Состояние вкладки «Агент» (A5.2): реплика, предпросмотр, сессии и кольцевой буфер событий. |
+| `crates\hds-app\src\agent_session\turn.rs` | 282 | 10 | Ход проекта и кольцо событий вкладки «Агент»: `Item`, `Turn`, насос событий. |
+| `crates\hds-app\src\agent_sync.rs` | 1781 | 32 | `hds agent sync` — демон двустороннего зеркала папки проекта и `<P>\workspace` (фаза A4, TR-7.1…7.9). |
 | `crates\hds-app\src\config_edit.rs` | 630 | 7 | Редактирование `config.yaml` из UI с сохранением комментариев — порт `hds/ui_server.py::_set_roots`/`_set_exclude_paths` (строчный редактор, без regex: |
 | `crates\hds-app\src\context.rs` | 315 | 13 | Единый контекст приложения: конфиг, БД, эмбеддинги и sidecar-воркер. |
-| `crates\hds-app\src\domain.rs` | 27 | 7 | Тонкий фасад доменных точек, которые нужны интерфейсам (шаг 16b плана). |
-| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
-| `crates\hds-app\src\lib.rs` | 63 | 19 | `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1). |
+| `crates\hds-app\src\domain.rs` | 28 | 7 | Тонкий фасад доменных точек, которые нужны интерфейсам (шаг 16b плана). |
+| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
+| `crates\hds-app\src\lib.rs` | 67 | 20 | `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1). |
 | `crates\hds-app\src\process.rs` | 156 | 5 | Поиск и запуск исполняемых файлов проекта: общий код интерфейсов. |
 | `crates\hds-app\src\search_service.rs` | 362 | 17 | `SearchService` — единая логика поиска и RAG (`ARCHITECTURE_REFACTOR_PLAN.md` §2.3, паттерн 1). |
 | `crates\hds-app\src\service_control.rs` | 101 | 7 | Управление ролями служб пакета (`hds service …`): тело ответа и подсказки. |
@@ -350,7 +337,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-app\src\sidecar_pool.rs` | 501 | 16 | Пул общих sidecar-воркеров: переиспользование Python-процесса между запросами. |
 | `crates\hds-app\src\transcribe_service.rs` | 928 | 13 | Задача «Транскрибация» (`PLAN_AUTO_TRANSCRIBE.md` §8): список файлов `out_dir`, чтение превью, детект меток спикеров, **подстановка имён** на месте (+`.bak`) и |
 
-### crates/hds-cli - 15520 lines, 49 files
+### crates/hds-cli - 13715 lines, 49 files
 
 `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7).
 
@@ -358,8 +345,8 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-cli\src\cmd\agent.rs` | 735 | 2 | `hds agent` — служебные команды анонимной зоны (фаза A2). |
 | `crates\hds-cli\src\cmd\agent_result.rs` | 381 | 1 | `hds agent result` — решения по вариантам агента (TR-7.6, A4.4) и эксплуатационные операции A6.4. |
-| `crates\hds-cli\src\cmd\agent_run.rs` | 811 | 6 | `hds agent project add|list`, `hds agent run` и `hds agent history clear` — точка входа анонимной зоны в CLI (A3.3, A5.2). |
-| `crates\hds-cli\src\cmd\agent_sync.rs` | 1776 | 31 | `hds agent sync` — демон двустороннего зеркала папки проекта и `<P>\workspace` (фаза A4, TR-7.1…7.9). |
+| `crates\hds-cli\src\cmd\agent_run.rs` | 804 | 6 | `hds agent project add|list`, `hds agent run` и `hds agent history clear` — точка входа анонимной зоны в CLI (A3.3, A5.2). |
+| `crates\hds-cli\src\cmd\agent_sync.rs` | 6 | 1 | V2-30 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_F.md`): демон зеркала переехал в `hds_app::agent_sync`; здесь — реэкспорт, чтобы прежние пути |
 | `crates\hds-cli\src\cmd\anonymize.rs` | 804 | 2 | `hds anon` — отладочные команды анонимизации без UI (PLAN_ANONYMIZER_SIDECAR.md §2.4). |
 | `crates\hds-cli\src\cmd\ask.rs` | 90 | 2 | `hds ask` — порт `hds/cli.py::cmd_ask`: RAG-ответ по локальным файлам (поиск + чат-роль). |
 | `crates\hds-cli\src\cmd\auth.rs` | 549 | 3 | Команды управления доступом (M1 T5, `PLAN_M1_ACCESS_PROJECTS.md` §4): `hds user add|list|del|passwd|grant|revoke`, `hds token list|new|revoke`, |
@@ -371,7 +358,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-cli\src\cmd\forget.rs` | 47 | 3 | `hds forget <path>` — порт `hds/cli.py::cmd_forget` (`db.remove_path`). |
 | `crates\hds-cli\src\cmd\index.rs` | 85 | 2 | `hds index` — порт `hds/cli.py::cmd_index` (обёртка над `pipeline::run_index`). |
 | `crates\hds-cli\src\cmd\mcp.rs` | 22 | 1 | `hds mcp` — MCP-сервер (порт `python -m hds.mcp_server`). |
-| `crates\hds-cli\src\cmd\mcp_http.rs` | 446 | 1 | `hds mcp-http` — менеджер streamable-http MCP-сервера (порт `hds/mcp_http.py`): ОДИН инстанс на машину. `check | start | stop | status | restart | run`. |
+| `crates\hds-cli\src\cmd\mcp_http.rs` | 417 | 1 | `hds mcp-http` — менеджер streamable-http MCP-сервера (порт `hds/mcp_http.py`): ОДИН инстанс на машину. `check | start | stop | status | restart | run`. |
 | `crates\hds-cli\src\cmd\mod.rs` | 36 | 27 | Подкоманды CLI. Каждая — тонкий порт соответствующей функции `hds/cli.py` (или `hds/dbops.py`/`hds/diag.py`); общие помощники — в [`crate::support`]. |
 | `crates\hds-cli\src\cmd\reindex.rs` | 52 | 1 | `hds reindex <path>` — порт `hds/cli.py::cmd_reindex` (`pipeline::reindex_path`: файл или дерево, `force = !--no-force`). |
 | `crates\hds-cli\src\cmd\reindex_fts.rs` | 173 | 2 | `hds reindex-fts` — порт `hds/cli.py::cmd_reindex_fts`: перестроить `chunks_fts` из `chunks.text` (лемматизация через воркер, `busy_timeout=600000`) и поставить |
@@ -386,7 +373,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-cli\src\cmd\whisper_check.rs` | 10 | 1 | Устаревшее имя `hds whisper-check` — алиас `transcribe-check` (P1). |
 | `crates\hds-cli\src\lib.rs` | 18 | 2 | `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7). |
 | `crates\hds-cli\src\main.rs` | 354 | 0 | `hds` — бинарь CLI ядра (задача B7). Свой разбор argv (`clap` недоступен offline). |
-| `crates\hds-cli\src\support.rs` | 115 | 10 | Общие помощники CLI: конфиг/БД, адресация ролей фасада, резолвинг `shared:<role>`, поиск бинарей в `PATH`, формат даты. |
+| `crates\hds-cli\src\support.rs` | 116 | 10 | Общие помощники CLI: конфиг/БД, адресация ролей фасада, резолвинг `shared:<role>`, поиск бинарей в `PATH`, формат даты. |
 | `crates\hds-cli\tests\agent_acceptance.rs` | 895 | 0 | A3.6 — приёмка A3 (e2e, mock-провайдер): агент читает образ через `office_read`, ищет через `disk-search` (живой `hds mcp --http`, маршрут |
 | `crates\hds-cli\tests\agent_init.rs` | 231 | 0 | `hds agent init` / `hds agent token` (TR-4.2, TR-4.3): сброс индекса и токен проекта. Индексация в тесте не запускается (`--no-index`) — проверяется |
 | `crates\hds-cli\tests\agent_project_rm.rs` | 333 | 0 | A6.5: `hds agent project rm` — удаление проекта из анонимной зоны. |
@@ -421,31 +408,34 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-clip\tests\clip_core.rs` | 90 | 0 | Быстрые тесты CLIP без ONNX-моделей: препроцессинг, разбор конфига, деградация. |
 | `crates\hds-clip\tests\clip_parity.rs` | 77 | 0 | W3/§7: паритет CLIP Rust ↔ sentence-transformers (golden `out/clip_parity.json`). |
 
-### crates/hds-core - 9540 lines, 26 files
+### crates/hds-core - 10173 lines, 29 files
 
 `hds-core` — общий слой ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3).
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
-| `crates\hds-core\src\access.rs` | 437 | 23 | Идентичность и доступ (M1, `PLAN_M1_ACCESS_PROJECTS.md` §3.2/§3.3): хранилище `data/access.yaml` (пользователи + авто-выданные токены), |
+| `crates\hds-core\src\access.rs` | 481 | 24 | Идентичность и доступ (M1, `PLAN_M1_ACCESS_PROJECTS.md` §3.2/§3.3): хранилище `data/access.yaml` (пользователи + авто-выданные токены), |
 | `crates\hds-core\src\audit.rs` | 305 | 10 | Аудит событий доступа (M3 T2, `PLAN_M3_NETWORK_PERIMETER.md` §3.2). |
 | `crates\hds-core\src\client.rs` | 363 | 22 | Тонкий клиент (M9): **версия продукта** и **клиентский пакет внутри поставки**. |
 | `crates\hds-core\src\cline.rs` | 844 | 19 | Синхронизация настроек Cline (Desktop/CLI/IDE) с `config.yaml` проекта. |
 | `crates\hds-core\src\config\desktop.rs` | 68 | 2 | Desktop-профиль: типизированный вид `config.yaml` (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 6», §2.3 паттерн 2). |
-| `crates\hds-core\src\config\mod.rs` | 1335 | 55 | Порт `hds/config.py`: пути проекта, загрузка `config.yaml`, `dig`, `db_abs_path`, атомарная замена файла с ретраями. |
+| `crates\hds-core\src\config\mod.rs` | 1325 | 55 | Порт `hds/config.py`: пути проекта, загрузка `config.yaml`, `dig`, `db_abs_path`, атомарная замена файла с ретраями. |
 | `crates\hds-core\src\config\schema.rs` | 534 | 29 | Типизированные общие секции конфига (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 6»). |
 | `crates\hds-core\src\config\server.rs` | 69 | 2 | Server-профиль: типизированный вид `config.yaml` (`ARCHITECTURE_REFACTOR_PLAN.md` §3 «Шаг 6», §2.3 паттерн 2). |
 | `crates\hds-core\src\db.rs` | 683 | 28 | Порт `hds/db.py`: схема `index.db` **байт-в-байт**, `PRAGMA`, подключение `sqlite-vec` (vec0), `meta.vec_dim`, бэкфилл `indexed_at` и CRUD. |
+| `crates\hds-core\src\embed.rs` | 242 | 13 | Клиент эмбеддингов — порт `hds/embedder.py`, но **только через фасад** `llm-host` (`:8011`, `PLAN_W2_LLM_HOST.md` §5/B4): кросс-процессной адресации |
 | `crates\hds-core\src\error.rs` | 27 | 3 | Ошибки общего слоя (`hds-core`): БД, конфиг, файловые операции. |
 | `crates\hds-core\src\http.rs` | 345 | 6 | Свой мини-HTTP-клиент (без внешних зависимостей): `crates.io` на машине заказчика недоступен (`tools/parity/README.md` §3, п. 13), поэтому HTTP-слой |
+| `crates\hds-core\src\http_server.rs` | 324 | 5 | Общий разбор и запись HTTP/1.1-запроса (V2-9). |
 | `crates\hds-core\src\labels.rs` | 331 | 10 | Метки анонимной зоны: разбор (TR-1.4) и нормализация для FTS (TR-4.6). |
-| `crates\hds-core\src\lib.rs` | 65 | 28 | `hds-core` — общий слой ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3). |
+| `crates\hds-core\src\lib.rs` | 75 | 34 | `hds-core` — общий слой ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3). |
 | `crates\hds-core\src\net.rs` | 176 | 6 | Сетевой периметр (M3 T1, `PLAN_M3_NETWORK_PERIMETER.md` §3.1): разбор заголовков reverse-proxy. |
+| `crates\hds-core\src\ports.rs` | 10 | 1 | Порты воркеров, которые нужны и ядру (поиск), и индексному слою (V2-12): реализации (`TokenLemmatizer`, `Sidecar`) живут в `hds-index`, здесь — только трейт. |
 | `crates\hds-core\src\queue.rs` | 1075 | 29 | Очередь тяжёлых RAG-запросов с fair-share по пользователю (M4 T3, `PLAN_M4_CONCURRENCY_SLA.md` §3.2). |
 | `crates\hds-core\src\ratelimit.rs` | 436 | 13 | Rate-limit (M3 T3, `PLAN_M3_NETWORK_PERIMETER.md` §3.3): in-process token-bucket без новых крейтов. |
 | `crates\hds-core\src\roots.rs` | 211 | 10 | Корни индексации → проекты (M1, `PLAN_M1_ACCESS_PROJECTS.md` §3.1). |
 | `crates\hds-core\src\service.rs` | 1046 | 34 | Общий модуль управления OS-службами (M7 T1, `PLAN_M7_UI_CONTROL.md` §3.1). |
-| `crates\hds-core\src\timefmt.rs` | 142 | 4 | Дата и время без внешних крейтов (перенесено из `hds_cli::support` в A4.4). |
+| `crates\hds-core\src\timefmt.rs` | 155 | 5 | Дата и время без внешних крейтов (перенесено из `hds_cli::support` в A4.4). |
 | `crates\hds-core\src\tools.rs` | 185 | 2 | Внешние CLI-утилиты: поиск исполняемых файлов и `ffmpeg`. |
 | `crates\hds-core\tests\agent_roots.rs` | 95 | 0 | Корни анонимной зоны (TR-4.1, D9): при `agent.enabled: true` эффективные корни — только `<agent.root>\P<NNNN>\workspace`, а `index.roots` игнорируется. |
 | `crates\hds-core\tests\db_concurrency.rs` | 197 | 0 | M4 T1 (`PLAN_M4_CONCURRENCY_SLA.md` §3.4/§5): БД под конкурентность. |
@@ -453,6 +443,19 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-core\tests\db_project.rs` | 137 | 0 | Тесты БД для проектов (M1 T2): `files.project` хранится/обновляется, файл вне корней — NULL, старая схема (без `project`) дропается при `connect`. |
 | `crates\hds-core\tests\db_schema.rs` | 193 | 0 | Тесты схемы/подключения `hds-core::db` — паритет с `hds/db.py` (§3.1 плана). |
 | `crates\hds-core\tests\roots_projects.rs` | 101 | 0 | Тесты корней → проектов (M1 T2, `PLAN_M1_ACCESS_PROJECTS.md` §3.1): обе формы элементов, проект по умолчанию (включая корень диска `D:\` → `D:`), |
+
+### crates/hds-diag - 5010 lines, 6 files
+
+Диагностика окружения (порт `hds/diag.py::run_checks` «по смыслу») — общий код для `hds check` (CLI) и `/api/diagnostics` (веб-интерфейс).
+
+| File (from repo root) | LOC | pub | Purpose |
+|---|---|---|---|
+| `crates\hds-diag\src\agent.rs` | 1061 | 2 | Проверки зоны агента (`agent-*`, A6.1) — `hds check` и `hds agent check`. |
+| `crates\hds-diag\src\anonymize.rs` | 115 | 0 | Проверка анонимизации (P6): sidecar, веса, БД токенов и GPU-lease. |
+| `crates\hds-diag\src\gpu.rs` | 494 | 1 | Проверки GPU: наблюдаемость и карта ролей по устройствам. |
+| `crates\hds-diag\src\index.rs` | 1303 | 18 | Проверки индекса, поиска и окружения LLM-ролей. |
+| `crates\hds-diag\src\lib.rs` | 1030 | 12 | Диагностика окружения (порт `hds/diag.py::run_checks` «по смыслу») — общий код для `hds check` (CLI) и `/api/diagnostics` (веб-интерфейс). |
+| `crates\hds-diag\src\transcribe.rs` | 1007 | 18 | Проверки транскрибации: ffmpeg, движок, диаризация, модели, демон. |
 
 ### crates/hds-diarize - 2458 lines, 10 files
 
@@ -462,7 +465,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-diarize\src\bin\diar_nemotron.rs` | 161 | 0 | Проба W3: Nemotron-3 Diarization на WAV → turns (JSON в формате спайка). |
 | `crates\hds-diarize\src\bin\diar_wav_probe.rs` | 201 | 0 | Проба W0: медиа → WAV 16 кГц mono, измерение ведущей тишины и доли речи. |
-| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
+| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
 | `crates\hds-diarize\src\lib.rs` | 72 | 16 | `hds-diarize` — диаризация Nemotron-3 (Sortformer v3) и аудио-примитивы (`PLAN_DIARIZATION_NEMOTRON.md` W0/W3). |
 | `crates\hds-diarize\src\merge.rs` | 477 | 10 | Сшивка сегментов ASR с turns диаризации и форматирование `.md`/`.srt`. |
 | `crates\hds-diarize\src\ort_env.rs` | 48 | 2 | Единственное ONNX-окружение процесса для диаризации. |
@@ -485,7 +488,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-extract\tests\worker_autorestart.rs` | 115 | 0 | Тест авто-перезапуска: упавший воркер поднимается заново и запрос повторяется. |
 | `crates\hds-extract\tests\worker_live.rs` | 127 | 0 | Live-тест клиента воркера: `hello`/`extract`/`normalize`/ошибка/перезапуск/ `shutdown` (реальный процесс `sidecar/hds_extract/worker.py`). |
 
-### crates/hds-index - 14672 lines, 31 files
+### crates/hds-index - 9382 lines, 25 files
 
 `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`).
 
@@ -493,24 +496,18 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-index\src\autotranscribe.rs` | 1575 | 46 | Автотранскрибация + диаризация «входная папка → выходная» (`PLAN_AUTO_TRANSCRIBE`). |
 | `crates\hds-index\src\chunker.rs` | 425 | 5 | Структурный чанкинг сегментов — дословный порт `hds/chunker.py` (`PLAN_W2_LLM_HOST.md` §5, задача B3). |
-| `crates\hds-index\src\diag\agent.rs` | 1061 | 2 | Проверки зоны агента (`agent-*`, A6.1) — `hds check` и `hds agent check`. |
-| `crates\hds-index\src\diag\anonymize.rs` | 115 | 0 | Проверка анонимизации (P6): sidecar, веса, БД токенов и GPU-lease. |
-| `crates\hds-index\src\diag\gpu.rs` | 494 | 1 | Проверки GPU: наблюдаемость и карта ролей по устройствам. |
-| `crates\hds-index\src\diag\index.rs` | 1303 | 18 | Проверки индекса, поиска и окружения LLM-ролей. |
-| `crates\hds-index\src\diag\mod.rs` | 1027 | 12 | Диагностика окружения (порт `hds/diag.py::run_checks` «по смыслу») — общий код для `hds check` (CLI) и `/api/diagnostics` (веб-интерфейс). |
-| `crates\hds-index\src\diag\transcribe.rs` | 1007 | 18 | Проверки транскрибации: ffmpeg, движок, диаризация, модели, демон. |
-| `crates\hds-index\src\embed.rs` | 242 | 13 | Клиент эмбеддингов — порт `hds/embedder.py`, но **только через фасад** `llm-host` (`:8011`, `PLAN_W2_LLM_HOST.md` §5/B4): кросс-процессной адресации |
+| `crates\hds-index\src\embed.rs` | 6 | 1 | Клиент эмбеддингов — переехал в `hds_core::embed` (V2-12): единственная причина зависимости `hds-search → hds-index` и сам `Embedder` жили здесь. |
 | `crates\hds-index\src\hash.rs` | 68 | 3 | `content_hash` — дословный порт `hds/indexer.py:content_hash` (MIGRATION_PLAN_RUST.md §3.1 п.2: паритет обязателен, иначе полная |
 | `crates\hds-index\src\heartbeat.rs` | 157 | 14 | `index.heartbeat.json` — кросс-процессный статус индексации для UI/MCP (порт части `hds/indexer.py:run_index`) и **R30** (`PLAN_W2_LLM_HOST.md` §5/B4): |
 | `crates\hds-index\src\kinds.rs` | 169 | 19 | Таблицы расширений → вид файла: дословный порт * `hds/extractors.py` (`TEXT_EXTS`/`PDF_EXTS`/`DOCX_EXTS`/`XLSX_EXTS`/`PPTX_EXTS`, |
 | `crates\hds-index\src\lag.rs` | 181 | 5 | Отставание индекса по проекту анонимной зоны (TR-4.7, D9). |
-| `crates\hds-index\src\lib.rs` | 52 | 27 | `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`). |
+| `crates\hds-index\src\lib.rs` | 51 | 26 | `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`). |
 | `crates\hds-index\src\pipeline.rs` | 966 | 28 | Конвейер индексации — дословный порт `hds/indexer.py` (`PLAN_W2_LLM_HOST.md` §5/B4). |
 | `crates\hds-index\src\progress.rs` | 521 | 26 | Живой прогресс индексации — порт `hds/progress.py`. |
-| `crates\hds-index\src\sidecar.rs` | 149 | 11 | Адаптер воркера `hds-extract` к трейтам конвейера (`Extractor`/`Lemmatizer`). |
+| `crates\hds-index\src\sidecar.rs` | 151 | 11 | Адаптер воркера `hds-extract` к трейтам конвейера (`Extractor`/`Lemmatizer`). |
 | `crates\hds-index\src\transcribe.rs` | 1484 | 37 | W3: медиа-ветка конвейера — аудио/видео транскрибирует **владелец GPU** (`llm-host`, роль `whisper`), а конвейер индексации (`hds index`/`watch`) |
 | `crates\hds-index\src\walk.rs` | 341 | 27 | Обход корней с исключениями и лимитами — порт `hds/indexer.py`: `iter_files` (обход и отсечение поддеревьев), `_norm_path`, |
-| `crates\hds-index\src\watch.rs` | 674 | 21 | Наблюдатель файловой системы — порт `hds/watcher.py` (`PLAN_W2_LLM_HOST.md` §5/B5). |
+| `crates\hds-index\src\watch.rs` | 626 | 18 | Наблюдатель файловой системы — порт `hds/watcher.py` (`PLAN_W2_LLM_HOST.md` §5/B5). |
 | `crates\hds-index\tests\chunker_parity.rs` | 227 | 0 | Паритет чанкера с Python-версией (B3, `PLAN_W2_LLM_HOST.md` §5). |
 | `crates\hds-index\tests\hash_parity.rs` | 175 | 0 | Паритет `content_hash` с Python-версией (B2, `PLAN_W2_LLM_HOST.md` §5). |
 | `crates\hds-index\tests\heartbeat_progress.rs` | 122 | 0 | Тесты `heartbeat`/`progress` — R30 (`PLAN_W2_LLM_HOST.md` §5/B4): различать живой прогон, паузную и зависшую сессию по времени последнего прогресса, |
@@ -523,29 +520,15 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-index\tests\watch_core.rs` | 321 | 0 | Тесты наблюдателя (`hds/watcher.py`): разбор `ReadDirectoryChangesW`, `watch.lock`, `wait_stable`, обработка событий (без реальных событий ОС). |
 | `crates\hds-index\tests\watch_live.rs` | 195 | 0 | Live-тест наблюдателя B5: реальные события ОС (`ReadDirectoryChangesW`) → `handle_event` → БД. Шесть сценариев: create, modify, rename, delete, |
 
-### crates/hds-llama - 26146 lines, 57 files
+### crates/hds-llama - 21778 lines, 50 files
 
 `hds-llama` — хост LLM/эмбеддингов (трек A плана W2).
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
 | `crates\hds-llama\src\asr_filter.rs` | 210 | 5 | Постфильтр сегментов ASR по энергии звука (W1, `PLAN_DIARIZATION_NEMOTRON.md` §3.4 п. 5). |
-| `crates\hds-llama\src\bin\a1_device_probe.rs` | 635 | 0 | A1: первый тест выбора устройства (`PLAN_W2_LLM_HOST.md` §4 A1, §9 «осталось выяснить» п.1; факт W0 — `tools/parity/SPIKES.md` §14.3). |
-| `crates\hds-llama\src\bin\a3_instance_probe.rs` | 223 | 0 | A3: проверка кросс-процессной адресации инстансов (`PLAN_W2_LLM_HOST.md` §4 A3). |
-| `crates\hds-llama\src\bin\a7_multiinstance_probe.rs` | 605 | 0 | M6-T0 спайк «CUDA + Vulkan в одном `llm-host`» (`PLAN_M6_GPU_MULTIVENDOR.md` §4 T0). |
-| `crates\hds-llama\src\bin\asr_lang_probe.rs` | 316 | 0 | Проба W1: язык ASR + обрезка ведущей тишины + постфильтр «реплик из тишины». |
-| `crates\hds-llama\src\bin\audio_probe.rs` | 90 | 0 | W3: probe транскрибации (bridge-API движка, `mode: subtitle` → сегменты с таймкодами). |
-| `crates\hds-llama\src\bin\chat_probe.rs` | 352 | 0 | A5 (шаг 0): разведка контракта чата у cluster API — **замером**, а не по догадкам. |
-| `crates\hds-llama\src\bin\diar_probe.rs` | 182 | 0 | T0.1 (PLAN_AUTO_TRANSCRIBE): спайк офлайн-диаризации движка. |
-| `crates\hds-llama\src\bin\gguf_dump.rs` | 284 | 0 | Аудит метаданных GGUF: полный дамп KV-пар модели + сводка по KV-кэшу. |
-| `crates\hds-llama\src\bin\kv_probe.rs` | 504 | 0 | Замер **фактического** KV-кэша движка (решение заказчика 30.09.2026 по `llm.chat.n_ctx`): грузим модель кластерным инстансом и мерим рост занятой |
-| `crates\hds-llama\src\bin\llm_host.rs` | 510 | 0 | A6: `llm-host` — резидентный владелец GPU и его CLI. |
-| `crates\hds-llama\src\bin\llm_host_dispatch.rs` | 409 | 0 | A4 (шаг 2): прогон решения диспетчера VRAM на живом движке. |
-| `crates\hds-llama\src\bin\llm_host_facade.rs` | 151 | 0 | A5/A6: фасад `:8010–8012` — тонкий бинарь над `hds_llama::host::Host`. |
-| `crates\hds-llama\src\bin\llm_host_plan.rs` | 261 | 0 | A2: план инстансов `llm-host` по конфигу — без загрузки моделей. |
-| `crates\hds-llama\src\bin\llm_host_status.rs` | 102 | 0 | A4 (шаг 2) → A6: `llm_host_status` — состояние ролей, VRAM и паузы. |
-| `crates\hds-llama\src\bin\vram_budget.rs` | 245 | 0 | A4 (шаг 1): бюджет VRAM по ролям — «модель + KV» против реальной свободной памяти (NVML), без загрузки моделей и без авто-деградации. |
-| `crates\hds-llama\src\bridge_audio.rs` | 347 | 10 | W3: bridge API движка (`llama-server-bridge.dll`) — direct-model путь для batch-транскрибации (`llama_server_bridge_audio_transcriptions_raw`). |
+| `crates\hds-llama\src\bin\llm_host.rs` | 519 | 0 | A6: `llm-host` — резидентный владелец GPU и его CLI. |
+| `crates\hds-llama\src\bridge_audio.rs` | 348 | 10 | W3: bridge API движка (`llama-server-bridge.dll`) — direct-model путь для batch-транскрибации (`llama_server_bridge_audio_transcriptions_raw`). |
 | `crates\hds-llama\src\budget.rs` | 232 | 9 | Бюджет VRAM (A4, `PLAN_W2_LLM_HOST.md` §A4): оценка потребности модели «модель + KV» и сверка с реальной свободной памятью. |
 | `crates\hds-llama\src\cluster.rs` | 566 | 30 | Безопасная обёртка над cluster API: устройства, инстансы, инференс. |
 | `crates\hds-llama\src\config\chat.rs` | 71 | 3 | Параметры чата: режим LLM и то, что определяет слоты и провайдера. |
@@ -559,20 +542,26 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-llama\src\engine.rs` | 437 | 21 | Загрузка движка и безопасная обёртка над cluster API. |
 | `crates\hds-llama\src\engine_dir.rs` | 152 | 13 | Поиск каталога и библиотеки движка (`PLAN_W2_LLM_HOST.md` §A1): `index.whisper_engine_dir` → `%APPDATA%\OpenResearchTools\TranscribeOffline\Engine` |
 | `crates\hds-llama\src\error.rs` | 65 | 2 | Ошибки обвязки движка `openresearchtools/engine`. |
-| `crates\hds-llama\src\facade.rs` | 1521 | 40 | A5 — фасад OpenAI-совместимого HTTP `:8010–8012` (ядро без сети: маршрутизация, сборка запроса к cluster API, ответы и режимы размышлений). |
+| `crates\hds-llama\src\facade\backend.rs` | 104 | 1 | Трейт [`Backend`] — единственная точка, через которую фасад говорит с движком: реальный кластер `llm-host` или подделка в тестах (поэтому формат ответов |
+| `crates\hds-llama\src\facade\mod.rs` | 46 | 6 | A5 — фасад OpenAI-совместимого HTTP `:8010–8012` (ядро без сети: маршрутизация, сборка запроса к cluster API, ответы и режимы размышлений). |
+| `crates\hds-llama\src\facade\prompt.rs` | 481 | 6 | Сборка `prompt` из OpenAI-сообщений: [`ChatRequest`], [`build_prompt`], [`build_prompt_tools`] (агентный вызов с `tools`) и терпимый разбор блоков |
+| `crates\hds-llama\src\facade\response.rs` | 286 | 13 | Ответы фасада: JSON в форме, которую ждут клиенты (`llama-server` и Python-версия), SSE-поток чата и проверка ответов движка для `/v1/embeddings` и `/v1/rerank`. |
+| `crates\hds-llama\src\facade\route.rs` | 129 | 8 | Маршрутизация фасада: порты ролей по умолчанию и разбор `(метод, путь)` в [`Route`]. |
+| `crates\hds-llama\src\facade\server.rs` | 410 | 5 | HTTP-сервер фасада: [`ServerConfig`], [`handle`] (один запрос → ответ) и [`serve`] (поток на порт роли). Внутренние маршруты `/internal/*` — только для CLI/loopback. |
+| `crates\hds-llama\src\facade\thinking.rs` | 138 | 7 | Режимы размышлений: [`Thinking`], разделение вывода на размышления и ответ, приоритет полей запроса (`chat_template_kwargs`, `reasoning`, алиас `-think`). |
 | `crates\hds-llama\src\ffi.rs` | 230 | 32 | Сырой FFI-слой cluster API движка — точное соответствие `bridge/llama_server_cluster.h` из `github.com/openresearchtools/engine` |
 | `crates\hds-llama\src\gate.rs` | 561 | 12 | Шлюз доступа к движку: «кто держит движок и с какого времени» + ожидание с бюджетом. |
 | `crates\hds-llama\src\gguf.rs` | 741 | 21 | Минимальное чтение метаданных GGUF — нужны только параметры модели для оценки потребности в VRAM (A4, `PLAN_W2_LLM_HOST.md` §A4). |
 | `crates\hds-llama\src\gpuattr.rs` | 384 | 9 | Атрибуция VRAM по процессам (L1, `tools/parity/W4_REPORT.md` §15): **кто держит память GPU**. |
 | `crates\hds-llama\src\host\facade.rs` | 1066 | 0 | HTTP-фасад хоста: реализация [`Backend`] для [`ClusterBackend`] (чат, эмбеддинги, реранк, `/props`, проксирование) и внутренний API `/internal/*` |
 | `crates\hds-llama\src\host\lifecycle.rs` | 777 | 2 | Жизненный цикл резидента: `Host::start` (лог → pid → движок → инстансы → фасад), `Host::stop` (порядок уборки продиктован реальными граблями) и |
-| `crates\hds-llama\src\host\mod.rs` | 1144 | 44 | A6 — резидентный `llm-host`: единственный владелец GPU + фасад `:8010–8012`. |
-| `crates\hds-llama\src\host\roles.rs` | 1440 | 26 | Роли и VRAM: шлюз к движку, оценки «модель + KV», выбор карты и реплики, диспетчер вытеснения, арбитр и heartbeat. |
+| `crates\hds-llama\src\host\mod.rs` | 1128 | 44 | A6 — резидентный `llm-host`: единственный владелец GPU + фасад `:8010–8012`. |
+| `crates\hds-llama\src\host\roles.rs` | 1426 | 26 | Роли и VRAM: шлюз к движку, оценки «модель + KV», выбор карты и реплики, диспетчер вытеснения, арбитр и heartbeat. |
 | `crates\hds-llama\src\http.rs` | 422 | 10 | Минимальный HTTP/1.1-сервер для локального фасада `:8010–8012`. |
 | `crates\hds-llama\src\lib.rs` | 77 | 47 | `hds-llama` — хост LLM/эмбеддингов (трек A плана W2). |
 | `crates\hds-llama\src\pause.rs` | 283 | 22 | Пауза индексации (`index.pause`) — механизм ARB-1/ARB-2 (§8.6.2 основного плана). |
 | `crates\hds-llama\src\registry.rs` | 305 | 8 | Реестр инстансов (A2): конфиг + устройства → план `InstanceSpec` для `llm-host`. |
-| `crates\hds-llama\src\resident.rs` | 482 | 40 | A6 — резидентность `llm-host`: pid-файл, лог-файл, защита от второго экземпляра. |
+| `crates\hds-llama\src\resident.rs` | 397 | 34 | A6 — резидентность `llm-host`: pid-файл, лог-файл, защита от второго экземпляра. |
 | `crates\hds-llama\src\runtime.rs` | 211 | 16 | Общий llama-рантайм машины — порт путей и разрешения моделей из `hds/llama_runtime.py` (файл помечен `SYNC-COPY`, поэтому пути обязаны |
 | `crates\hds-llama\src\status.rs` | 568 | 10 | Наблюдаемость `hdsw llm-host status` (A4 шаг 2 → A6). |
 | `crates\hds-llama\src\vram.rs` | 640 | 26 | Бюджет VRAM: **NVML — источник истины** (R29), `memory_free` движка — только контрольная точка. Замеры W0: `list_devices()` сообщал +10 325 МиБ при занятой |
@@ -582,21 +571,41 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-llama\tests\budget_calibration.rs` | 118 | 0 | Калибровка оценки VRAM против фактических замеров (A4, `PLAN_W2_LLM_HOST.md` §A4). |
 | `crates\hds-llama\tests\facade_core.rs` | 428 | 0 | A5 — ядро фасада `:8010–8012`: маршрутизация, сборка запроса, ответы, thinking. |
 | `crates\hds-llama\tests\facade_http.rs` | 595 | 0 | A5 — HTTP-часть фасада: реальные сокеты, поддельный backend (без движка). |
+| `crates\hds-llama\tests\facade_paths.rs` | 23 | 0 | E0 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_E.md`): публичные пути фасада. Страховка разреза `facade.rs` (V2-28/29): падает на КОМПИЛЯЦИИ, если реэкспорт потерян. |
 | `crates\hds-llama\tests\host_resident.rs` | 767 | 0 | A6 — резидентный `llm-host`: pid-файл, лог, внутренний API и режимы. |
 | `crates\hds-llama\tests\pause_gate.rs` | 191 | 0 | A4 шаг 2: шлюз паузы `index.pause` и чтение heartbeat. |
 | `crates\hds-llama\tests\registry_plan.rs` | 639 | 0 | A2: план инстансов по конфигу — паритет с поведением Python-версии. |
 | `crates\hds-llama\tests\status_report.rs` | 292 | 0 | A4 шаг 2: отчёт `llm-host status` — роли/состояния, бюджет VRAM, пауза, «NVML − baseline» и машинночитаемый JSON (поля из §A4, их читает UI). |
 
-### crates/hds-mcp - 4800 lines, 19 files
+### crates/hds-llama-tools - 4106 lines, 12 files
+
+-
+
+| File (from repo root) | LOC | pub | Purpose |
+|---|---|---|---|
+| `crates\hds-llama-tools\src\bin\a1_device_probe.rs` | 635 | 0 | A1: первый тест выбора устройства (`PLAN_W2_LLM_HOST.md` §4 A1, §9 «осталось выяснить» п.1; факт W0 — `tools/parity/SPIKES.md` §14.3). |
+| `crates\hds-llama-tools\src\bin\a3_instance_probe.rs` | 223 | 0 | A3: проверка кросс-процессной адресации инстансов (`PLAN_W2_LLM_HOST.md` §4 A3). |
+| `crates\hds-llama-tools\src\bin\a7_multiinstance_probe.rs` | 605 | 0 | M6-T0 спайк «CUDA + Vulkan в одном `llm-host`» (`PLAN_M6_GPU_MULTIVENDOR.md` §4 T0). |
+| `crates\hds-llama-tools\src\bin\asr_lang_probe.rs` | 316 | 0 | Проба W1: язык ASR + обрезка ведущей тишины + постфильтр «реплик из тишины». |
+| `crates\hds-llama-tools\src\bin\audio_probe.rs` | 90 | 0 | W3: probe транскрибации (bridge-API движка, `mode: subtitle` → сегменты с таймкодами). |
+| `crates\hds-llama-tools\src\bin\chat_probe.rs` | 352 | 0 | A5 (шаг 0): разведка контракта чата у cluster API — **замером**, а не по догадкам. |
+| `crates\hds-llama-tools\src\bin\diar_probe.rs` | 182 | 0 | T0.1 (PLAN_AUTO_TRANSCRIBE): спайк офлайн-диаризации движка. |
+| `crates\hds-llama-tools\src\bin\gguf_dump.rs` | 284 | 0 | Аудит метаданных GGUF: полный дамп KV-пар модели + сводка по KV-кэшу. |
+| `crates\hds-llama-tools\src\bin\kv_probe.rs` | 504 | 0 | Замер **фактического** KV-кэша движка (решение заказчика 30.09.2026 по `llm.chat.n_ctx`): грузим модель кластерным инстансом и мерим рост занятой |
+| `crates\hds-llama-tools\src\bin\llm_host_dispatch.rs` | 409 | 0 | A4 (шаг 2): прогон решения диспетчера VRAM на живом движке. |
+| `crates\hds-llama-tools\src\bin\llm_host_plan.rs` | 261 | 0 | A2: план инстансов `llm-host` по конфигу — без загрузки моделей. |
+| `crates\hds-llama-tools\src\bin\vram_budget.rs` | 245 | 0 | A4 (шаг 1): бюджет VRAM по ролям — «модель + KV» против реальной свободной памяти (NVML), без загрузки моделей и без авто-деградации. |
+
+### crates/hds-mcp - 4721 lines, 19 files
 
 `hds-mcp` — MCP-сервер disk-search (`MIGRATION_PLAN_RUST.md` §4.1 W1, порт `hds/mcp_server.py`): инструменты поиска/RAG/индексации и stdio-транспорт.
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
 | `crates\hds-mcp\src\agent.rs` | 343 | 9 | Маршрут агента `POST <mcp-path>/agent/<P>` (TR-4.3, TR-4.4, D9). |
-| `crates\hds-mcp\src\auth.rs` | 135 | 10 | Авторизация MCP (M1 T4, `PLAN_M1_ACCESS_PROJECTS.md` §3.3): `POST /auth/login`, проверка `Authorization: Bearer`, admin-гейтинг управляющих инструментов, |
+| `crates\hds-mcp\src\auth.rs` | 132 | 10 | Авторизация MCP (M1 T4, `PLAN_M1_ACCESS_PROJECTS.md` §3.3): `POST /auth/login`, проверка `Authorization: Bearer`, admin-гейтинг управляющих инструментов, |
 | `crates\hds-mcp\src\bin\hds_mcp.rs` | 7 | 0 | Бинарь MCP-сервера disk-search (stdio) — клиенты (Cline/Hermes) запускают его и общаются по JSON-RPC 2.0 (NDJSON). Эквивалент `python -m hds.mcp_server`. |
-| `crates\hds-mcp\src\http.rs` | 1306 | 11 | MCP streamable-http (W1): минимальный HTTP/1.1-сервер с маршрутами `/health` (опознание «наш» инстанс для менеджера `hds mcp-http`) и `<path>` (JSON-RPC 2.0, |
+| `crates\hds-mcp\src\http.rs` | 1230 | 11 | MCP streamable-http (W1): минимальный HTTP/1.1-сервер с маршрутами `/health` (опознание «наш» инстанс для менеджера `hds mcp-http`) и `<path>` (JSON-RPC 2.0, |
 | `crates\hds-mcp\src\lib.rs` | 23 | 12 | `hds-mcp` — MCP-сервер disk-search (`MIGRATION_PLAN_RUST.md` §4.1 W1, порт `hds/mcp_server.py`): инструменты поиска/RAG/индексации и stdio-транспорт. |
 | `crates\hds-mcp\src\schema.rs` | 166 | 5 | Описания MCP-инструментов (`tools/list`) и диспетчер вызовов (`tools/call`) — имена, описания и схемы как в `hds/mcp_server.py`. |
 | `crates\hds-mcp\src\scope.rs` | 55 | 4 | Область инструментов маршрута MCP (TR-4.4). |
@@ -620,6 +629,16 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
 | `crates\hds-ort\src\lib.rs` | 63 | 2 | Единственное ONNX-окружение процесса (`F7`, ревью `M4`). |
+
+### crates/hds-platform - 164 lines, 3 files
+
+`hds-platform` — лист графа зависимостей: то, что нужно и ядру, и GPU-хосту, но не тянет за собой `hds-core` (rusqlite, sqlite-vec и т.п.).
+
+| File (from repo root) | LOC | pub | Purpose |
+|---|---|---|---|
+| `crates\hds-platform\src\lib.rs` | 13 | 4 | `hds-platform` — лист графа зависимостей: то, что нужно и ядру, и GPU-хосту, но не тянет за собой `hds-core` (rusqlite, sqlite-vec и т.п.). |
+| `crates\hds-platform\src\paths.rs` | 37 | 2 | Системный каталог состояния для server-профиля (`PLAN_M2_SERVER_PROFILE.md` §3.2). |
+| `crates\hds-platform\src\process.rs` | 114 | 8 | Живость и завершение процесса — минимальным FFI, без внешних крейтов. Перенесено из `hds-llama/src/resident.rs` (там же — почему kernel32 объявляется |
 
 ### crates/hds-search - 2055 lines, 12 files
 
@@ -652,26 +671,33 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-transcribe\src\params.rs` | 498 | 16 | Типы запроса/ответа воркера транскрибации (§5.2). |
 | `crates\hds-transcribe\src\settings.rs` | 1087 | 13 | Чтение `transcribe.*` (с маппингом старых ключей) → параметры воркера. |
 
-### crates/hds-ui - 12975 lines, 27 files
+### crates/hds-ui - 13126 lines, 34 files
 
 `hds-ui` — минимальный веб-интерфейс на Rust (`MIGRATION_PLAN_RUST.md` §4.1 W1): **администрирование**: статус (индекс + роли `llm-host`), управление индексацией,
 
 | File (from repo root) | LOC | pub | Purpose |
 |---|---|---|---|
+| `crates\hds-ui\src\access.rs` | 447 | 1 | Доступ (M1 T5): пользователи, проекты, токены (V2-20) и логин (V2-21) — общий код desktop- и server-профиля. Перенесено из `lib.rs` без изменения |
 | `crates\hds-ui\src\agent.rs` | 212 | 9 | Тонкий фасад вкладки «Агент» (шаг 17 плана): use case-ы — в `hds-app` (`hds_app::agent_service`), здесь остаётся только транспорт — SSE-поток и |
 | `crates\hds-ui\src\agent_session.rs` | 8 | 1 | Фасад состояния вкладки «Агент» (шаг 17 плана). |
 | `crates\hds-ui\src\anonymize.rs` | 983 | 9 | Карточка UI «Анонимизация» (`PLAN_ANONYMIZER_SIDECAR.md` §2.5, фаза P5). |
 | `crates\hds-ui\src\bin\hds_ui.rs` | 44 | 0 | Бинарь веб-интерфейса disk-search. |
+| `crates\hds-ui\src\chat_model.rs` | 263 | 2 | Роль `chat` общего llama-рантайма: спецификатор модели, список GGUF, смена активной модели (V2-17). Перенесено из `lib.rs` без изменения поведения |
 | `crates\hds-ui\src\config_edit.rs` | 8 | 1 | Фасад правки `config.yaml` из UI (шаг 17 плана). |
-| `crates\hds-ui\src\lib.rs` | 2583 | 39 | `hds-ui` — минимальный веб-интерфейс на Rust (`MIGRATION_PLAN_RUST.md` §4.1 W1): **администрирование**: статус (индекс + роли `llm-host`), управление индексацией, |
+| `crates\hds-ui\src\daemons.rs` | 329 | 5 | Демоны и внешние процессы UI: `hds watch`, `hds mcp-http`, синхронизация Cline (V2-18). Перенесено из `lib.rs` без изменения поведения |
+| `crates\hds-ui\src\lib.rs` | 380 | 27 | `hds-ui` — минимальный веб-интерфейс на Rust (`MIGRATION_PLAN_RUST.md` §4.1 W1): **администрирование**: статус (индекс + роли `llm-host`), управление индексацией, |
+| `crates\hds-ui\src\llm_host.rs` | 282 | 2 | Резидент `llm-host`: адрес фасада, живость, pid-файл (V2-15) и фоновое задание перезапуска (V2-16). Перенесено из `lib.rs` без изменения поведения |
 | `crates\hds-ui\src\middleware\auth.rs` | 272 | 3 | Гейты доступа UI: `access.enabled`, Bearer-токен, роли «админ» / «любой валидный», аудит отказов. |
 | `crates\hds-ui\src\middleware\csrf.rs` | 104 | 1 | CSRF-защита POST-маршрутов UI. |
 | `crates\hds-ui\src\middleware\mod.rs` | 15 | 2 | Middleware UI-слоя: гейты доступа и CSRF-защита POST-маршрутов. |
 | `crates\hds-ui\src\page.rs` | 2506 | 2 | Встроенная страница Rust-UI (одна HTML, без внешних ресурсов). Перепроектирована под Rust-стек: статус, администрирование (индексация, резидент `llm-host`, модель |
+| `crates\hds-ui\src\router.rs` | 470 | 3 | Маршрутизация UI: `route`/`route_with_access`/`route_full` и префиксы путей (V2-23). Перенесено из `lib.rs`; порядок гейтов не менялся |
 | `crates\hds-ui\src\routes\agent.rs` | 181 | 2 | Маршруты вкладки «Агент» (`/api/agent/*`, A5.x) — только desktop-сборка. |
 | `crates\hds-ui\src\routes\mod.rs` | 21 | 4 | Маршруты веб-интерфейса — тонкий слой над прикладным (`hds-app`). |
 | `crates\hds-ui\src\routes\search.rs` | 42 | 3 | `/api/search` и `/api/ask` — тонкие обёртки над `hds_app::SearchService`. |
 | `crates\hds-ui\src\routes\status.rs` | 96 | 2 | `/api/status` — состояние индекса и роли `llm-host`. |
+| `crates\hds-ui\src\server.rs` | 256 | 2 | HTTP-транспорт UI: accept-цикл, лимиты соединений, SSE-ветка вкладки «Агент» (V2-22). Перенесено из `lib.rs` без изменения порядка гейтов и текстов |
+| `crates\hds-ui\src\services.rs` | 213 | 4 | Карточка «Сервисы»: состояние ролей служб и действия над ними (V2-19). Перенесено из `lib.rs` без изменения поведения |
 | `crates\hds-ui\src\transcribe.rs` | 14 | 1 | Вкладка «Транскрибация» — тонкий фасад `hds-app::transcribe_service` (`ARCHITECTURE_REFACTOR_PLAN.md` §4.2). |
 | `crates\hds-ui\src\tree.rs` | 408 | 1 | Дерево папок индексации — порт `hds/ui_server.py::_build_trees`: статус каталога `done`/`partial`/`none` (свёртка по потомкам), глубина ≤ 4, лимит детей 40. |
 | `crates\hds-ui\src\user.rs` | 145 | 4 | Пользовательский (не админский) UI (R4, `PLAN_TRANSCRIBE_SERVICE.md`): кто я и установка тонкого клиента. Доступен `POST /api/auth/login` → `hds login`. |
@@ -680,13 +706,13 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-ui\tests\agent_labels.rs` | 515 | 0 | A5.5: панель «Метки проекта» на живом стеке — `labels`, `merge`, `unmerge`. |
 | `crates\hds-ui\tests\agent_results.rs` | 922 | 0 | A5.4: панель «Результаты» на живом стеке — `pending`, `compare`, `decision`. |
 | `crates\hds-ui\tests\agent_settings.rs` | 598 | 0 | A5.6: панель «Настройки агента» и «Очистить историю» на живом стеке. |
+| `crates\hds-ui\tests\broken_config.rs` | 95 | 0 | D0 (`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_D.md`): ответы обработчиков при нечитаемом `config.yaml`. |
 | `crates\hds-ui\tests\server_routes.rs` | 72 | 0 | Шаг 9 (`ARCHITECTURE_REFACTOR_PLAN.md` §3, метрика §4): в **серверной сборке** маршрутов вкладки «Агент» нет вовсе — `/api/agent/*` отвечает `404`, а не |
-| `crates\hds-ui\tests\state_dir_parity.rs` | 16 | 0 | M2-F6 (T0 M4): `system_state_dir` продублирован в `hds-core::config` и `hds-llama::host` (у `hds-llama` нет зависимости на `hds-core`, поэтому |
-| `crates\hds-ui\tests\ui_auth.rs` | 454 | 0 | Тесты гейта UI (M1 T5): десктоп — без токена; server-режим (access.enabled) — только с админ-токеном; API доступа работает под админ-токеном. |
+| `crates\hds-ui\tests\ui_auth.rs` | 469 | 0 | Тесты гейта UI (M1 T5): десктоп — без токена; server-режим (access.enabled) — только с админ-токеном; API доступа работает под админ-токеном. |
 | `crates\hds-ui\tests\ui_core.rs` | 823 | 0 | Чистые тесты веб-интерфейса: страница, 404, валидация, query-параметры (без БД/сети/файловых операций). |
 | `crates\hds-ui\tests\ui_user.rs` | 396 | 0 | Тесты пользовательского UI (R4, `PLAN_TRANSCRIBE_SERVICE.md`): вход по логину/паролю, разделение гейтов (user vs admin), `403` не-админу на |
 
-### crates/parity - 226 lines, 4 files
+### tools/parity/spikes (вне воркспейса) - 226 lines, 4 files
 
 -
 
@@ -724,7 +750,11 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `sidecar\hds_agent\src\tools.ts` | 128 | Собственные инструменты воркера (TR-3.5, П-4): office_read / office_edit / office_create и ask_user. Выполнение — только через host_call: файлы Office |
 | `sidecar\hds_agent\src\worker.ts` | 274 | hds_agent worker — точка входа (dist/worker.mjs). |
 | `sidecar\hds_anonymize\__init__.py` | 8 | Sidecar-воркер анонимизации/деанонимизации документов (P1). |
-| `sidecar\hds_anonymize\file_parser.py` | 2082 | Парсеры файлов для извлечения текста |
+| `sidecar\hds_anonymize\file_parser\__init__.py` | 853 | Парсеры файлов для извлечения текста |
+| `sidecar\hds_anonymize\file_parser\cells.py` | 160 | Ячейки XLSX: значения, форматы чисел, markdown-таблица (V2-35). |
+| `sidecar\hds_anonymize\file_parser\docx_xml.py` | 495 | DOCX/XML: метаданные, комментарии, таблицы, колонтитулы (V2-36). |
+| `sidecar\hds_anonymize\file_parser\images.py` | 647 | Картинки DOCX/XLSX: вырезание, карта, возврат при деанонимизации (V2-36). |
+| `sidecar\hds_anonymize\file_parser\models.py` | 26 | Модель результата парсинга и версия маркера (V2-35, PLAN_V2 фаза G). |
 | `sidecar\hds_anonymize\gliner_engine.py` | 509 | GLiNER NER-движок — in-process NER без внешнего сервера. |
 | `sidecar\hds_anonymize\handlers.py` | 1023 | Оркестрация файловых актов анонимизации/деанонимизации (P1). |
 | `sidecar\hds_anonymize\morph.py` | 649 | Морфология базы меток v2: склейка словоформ, падежи, суффикс метки. |
@@ -885,7 +915,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `tools\measure_rss.ps1` | 102 | measure_rss.ps1 — замер резидентной памяти процессов hds (W0, §4 п.1, §12.3). |
 | `tools\parity\agent_a0_sdk\s1_run.ps1` | 175 | - |
 | `tools\parity\agent_a0_sdk\snapshot_profile.ps1` | 114 | - |
-| `tools\parity\facade_smoke.ps1` | 106 | tools/parity/facade_smoke.ps1 -- live check of the llm-host facade (A5). |
+| `tools\parity\facade_smoke.ps1` | 107 | tools/parity/facade_smoke.ps1 -- live check of the llm-host facade (A5). |
 | `tools\parity\proc_tree.ps1` | 39 | W0 spike 3: memory of a process TREE (uv venv python.exe is a trampoline). Usage: powershell -NoProfile -File proc_tree.ps1 -RootPid 1234 |
 | `tools\parity\resident_smoke.ps1` | 127 | resident_smoke.ps1 -- live check of the resident llm-host (A6). |
 | `tools\parity\sample_procs.ps1` | 43 | W0 measurement: one sample of hds processes (WS + PrivateWS + PrivateBytes + VRAM). ASCII-only: PowerShell reads .ps1 without BOM as ANSI, so Cyrillic breaks parsing. |
@@ -898,16 +928,12 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | Group (name regex) | Files | What |
 |---|---|---|
 | `^PLAN_` | 22 | Plans and accepted decisions (do not rewrite) |
-| `^M[0-9]+_` | 26 | Rust-migration stage reports/prompts (M1..M9) |
-| `^AGENT_A` | 30 | Agent phases reports, stages and prompts (A0..A6) |
 | `^RELEASE_NOTES` | 49 | Release notes |
-| `^(DIARIZATION|PYTHON_SIDECAR|TRANSCRIBE_SERVICE|ANONYMIZER_SIDECAR|DOCS_UNIFIED)` | 16 | Subsystem prompts/reports |
 | `^README` | 3 | Guides (unified README + pointers) |
 | `^(RELEASING|STATUS|NOTICE|MIGRATION_PLAN_RUST)` | 4 | Release process, status, licenses, migration plan |
 | `^(cline-rules|hermes-skill)[\\/]` | 5 | Assistant rules and the Hermes skill |
 | `^(installers|sidecar|engine-patch|tools)[\\/].*\.md$` | 19 | Local READMEs: installers, sidecar, engine patch, benches |
-
-Files scanned: 907; .rs: 310, .py: 131, scripts: 55, .md: 195.
+| `^docs/archive/` | 92 | Служебные документы прошлых этапов: handoff-промты, code-review, журналы (V2-37; индекс — `docs/archive/README.md`) |
 
 ## 3. Публичные интерфейсы и сигнатуры
 
@@ -1707,13 +1733,19 @@ user | token | login | service {run|install|uninstall|start|stop|status|root} | 
 ## 4. Граф зависимостей
 
 Три уровня: (а) крейты по `Cargo.toml` (§4.1); (б) модули по `use crate::` / `use super::` —
-98 пар «модуль → модуль» (§4.2); (в) кандидаты в God Objects по метрике
+**277** пар «модуль → модуль» (§4.2); (в) кандидаты в God Objects по метрике
 `LOC/100 + pub + 3·fan-in + 2·fan-out` (§4.3). Модульных циклов нет; детект циклов в
 генераторе пока не реализован — факт про бывший цикл `hds-mcp` см. §5.1.
 
-Крейтовый граф ацикличен (этого требует Rust): `hds-core` — база и конфиг, `hds-extract`/`hds-anonymize`/`hds-transcribe`
-— обёртки sidecar-воркеров, `hds-index` — конвейер индексации, `hds-search` и `hds-mcp` — выдача и MCP,
-`hds-agent` — анонимная зона, `hds-ui`/`hds-cli` — интерфейсы, `hds-llama` — движок и `llm_host`.
+Крейтовый граф ацикличен (этого требует Rust): `hds-platform` — лист с FFI процессов и путями ОС,
+`hds-core` — конфиг/БД/доступ/HTTP (зависит только от `hds-platform`),
+`hds-extract`/`hds-anonymize`/`hds-transcribe` — обёртки sidecar-воркеров, `hds-index` — конвейер
+индексации, `hds-search` и `hds-mcp` — выдача и MCP, `hds-diag` — диагностика (`hds check`),
+`hds-agent` — анонимная зона, `hds-ui`/`hds-cli` — интерфейсы, `hds-llama` — движок и `llm_host`,
+`hds-llama-tools` — непоставляемые пробы.
+
+Таблица §4.1 строится по `Cargo.toml` и включает `[dev-dependencies]`: у `hds-search` `hds-index`
+числится только там (V2-13), в прод-графе этого ребра нет.
 
 ### 4.1 Crate level (Cargo.toml)
 
@@ -1721,24 +1753,27 @@ user | token | login | service {run|install|uninstall|start|stop|status|root} | 
 |---|---|
 | hds-agent | hds-anonymize, hds-core, hds-extract |
 | hds-anonymize | hds-core, hds-extract |
-| hds-app | hds-agent, hds-anonymize, hds-core, hds-extract, hds-index, hds-search |
-| hds-cli | hds-agent, hds-anonymize, hds-app, hds-clip, hds-core, hds-diarize, hds-extract, hds-index, hds-mcp, hds-search, hds-transcribe, hds-ui |
+| hds-app | hds-agent, hds-anonymize, hds-core, hds-diag, hds-extract, hds-index, hds-search |
+| hds-cli | hds-agent, hds-anonymize, hds-app, hds-clip, hds-core, hds-diag, hds-diarize, hds-extract, hds-index, hds-mcp, hds-platform, hds-search, hds-transcribe, hds-ui |
 | hds-clip | hds-core, hds-ort |
-| hds-core | - |
+| hds-core | hds-platform |
+| hds-diag | hds-agent, hds-anonymize, hds-core, hds-diarize, hds-extract, hds-index, hds-transcribe |
 | hds-diarize | hds-ort |
 | hds-extract | hds-core |
-| hds-index | hds-agent, hds-anonymize, hds-clip, hds-core, hds-diarize, hds-extract, hds-transcribe |
-| hds-llama | hds-diarize |
+| hds-index | hds-clip, hds-core, hds-diarize, hds-extract, hds-platform, hds-transcribe |
+| hds-llama | hds-diarize, hds-platform |
+| hds-llama-tools | hds-diarize, hds-llama |
 | hds-mcp | hds-app, hds-core, hds-search |
 | hds-ort | - |
-| hds-search | hds-clip, hds-core, hds-index |
+| hds-platform | - |
+| hds-search | hds-clip, hds-core (+ `hds-index` — только `[dev-dependencies]`, V2-13) |
 | hds-transcribe | hds-core, hds-extract |
-| hds-ui | hds-agent, hds-anonymize, hds-app, hds-core, hds-llama, hds-search |
-| parity | - |
+| hds-ui | hds-agent, hds-anonymize, hds-app, hds-core, hds-llama, hds-platform, hds-search |
+| tools/parity/spikes | — (отдельный крейт, `exclude` в корневом `Cargo.toml`) |
 
 ### 4.2 Module edges (use crate::... / use super::...)
 
-An edge = one module uses another. Unique edges: 242.
+An edge = one module uses another. Unique edges: 277.
 
 | Module (from) | Uses (to) |
 |---|---|
@@ -1764,7 +1799,11 @@ An edge = one module uses another. Unique edges: 242.
 | hds-agent::worker | hds-agent::protocol |
 | hds-anonymize::client | hds-anonymize::error, hds-anonymize::lease, hds-anonymize::protocol, hds-anonymize::settings |
 | hds-anonymize::lease | hds-anonymize::error |
-| hds-app::agent_service | hds-app::agent_session |
+| hds-app::agent_service::labels | hds-app::agent_service::results, hds-app::agent_session |
+| hds-app::agent_service::projects | hds-app::agent_service::results, hds-app::agent_session |
+| hds-app::agent_service::results | hds-app::agent_service::projects, hds-app::agent_service::settings, hds-app::agent_session |
+| hds-app::agent_service::settings | hds-app::agent_session |
+| hds-app::agent_session::ask | hds-app::agent_session::Turn |
 | hds-app::context | hds-app::sidecar_pool |
 | hds-app::index_service | hds-app::context, hds-app::process |
 | hds-app::search_service | hds-app::context |
@@ -1772,7 +1811,6 @@ An edge = one module uses another. Unique edges: 242.
 | hds-app::transcribe_service | hds-app::domain, hds-app::process, hds-app::service_control |
 | hds-cli::cmd::agent | hds-cli::support |
 | hds-cli::cmd::agent_result | hds-cli::cmd::agent_sync |
-| hds-cli::cmd::agent_sync | hds-cli::cmd |
 | hds-cli::cmd::clip_index | hds-cli::support |
 | hds-cli::cmd::forget | hds-cli::support |
 | hds-cli::cmd::index | hds-cli::support |
@@ -1790,17 +1828,17 @@ An edge = one module uses another. Unique edges: 242.
 | hds-core::config::desktop | hds-core::config, hds-core::config::schema |
 | hds-core::config::server | hds-core::config, hds-core::config::schema |
 | hds-core::db | hds-core::error |
+| hds-core::embed | hds-core::config, hds-core::error, hds-core::http |
 | hds-core::http | hds-core::error |
 | hds-core::net | hds-core::config |
+| hds-core::ports | hds-core::error |
 | hds-core::queue | hds-core::config |
 | hds-core::ratelimit | hds-core::config |
 | hds-core::roots | hds-core::config |
 | hds-core::tools | hds-core::config |
+| hds-diag::agent | hds-diag::index |
 | hds-extract::worker | hds-extract::protocol |
 | hds-index::autotranscribe | hds-index::kinds, hds-index::transcribe, hds-index::watch |
-| hds-index::diag::agent | hds-index::diag::index |
-| hds-index::diag::gpu | hds-index::diag |
-| hds-index::diag::index | hds-index::Sidecar |
 | hds-index::lag | hds-index::hash, hds-index::heartbeat, hds-index::kinds, hds-index::pipeline, hds-index::walk |
 | hds-index::pipeline | hds-index::chunker, hds-index::embed, hds-index::hash, hds-index::heartbeat, hds-index::kinds, hds-index::progress, hds-index::sidecar, hds-index::walk |
 | hds-index::sidecar | hds-index::chunker |
@@ -1819,12 +1857,15 @@ An edge = one module uses another. Unique edges: 242.
 | hds-llama::dispatch | hds-llama::cluster, hds-llama::config, hds-llama::ffi, hds-llama::pause |
 | hds-llama::engine | hds-llama::engine_dir, hds-llama::error, hds-llama::ffi |
 | hds-llama::engine_dir | hds-llama::error |
-| hds-llama::facade | hds-llama::error, hds-llama::http |
+| hds-llama::facade::backend | hds-llama::error, hds-llama::facade::prompt, hds-llama::facade::response |
+| hds-llama::facade::prompt | hds-llama::error, hds-llama::facade::thinking |
+| hds-llama::facade::response | hds-llama::error, hds-llama::facade::prompt, hds-llama::facade::thinking, hds-llama::resident |
+| hds-llama::facade::server | hds-llama::error, hds-llama::facade::backend, hds-llama::facade::prompt, hds-llama::facade::response, hds-llama::facade::route, hds-llama::facade::thinking, hds-llama::http, hds-llama::resident |
 | hds-llama::gguf | hds-llama::error |
 | hds-llama::host | hds-llama::cluster, hds-llama::config, hds-llama::dispatch, hds-llama::error, hds-llama::facade, hds-llama::gate, hds-llama::pause, hds-llama::registry, hds-llama::resident, hds-llama::runtime, hds-llama::status, hds-llama::vram |
 | hds-llama::host::facade | hds-llama::asr_filter, hds-llama::config, hds-llama::diar, hds-llama::dispatch, hds-llama::error, hds-llama::facade, hds-llama::host, hds-llama::host::roles, hds-llama::pause, hds-llama::status, hds-llama::whisper |
 | hds-llama::host::lifecycle | hds-llama::budget, hds-llama::cluster, hds-llama::config, hds-llama::device, hds-llama::diar, hds-llama::Engine, hds-llama::error, hds-llama::facade, hds-llama::gguf, hds-llama::host::roles, hds-llama::pause, hds-llama::registry, hds-llama::resident, hds-llama::runtime, hds-llama::vram |
-| hds-llama::host::roles | hds-llama::budget, hds-llama::cluster, hds-llama::config, hds-llama::diar, hds-llama::dispatch, hds-llama::error, hds-llama::facade, hds-llama::gguf, hds-llama::pause, hds-llama::registry, hds-llama::resident, hds-llama::vram |
+| hds-llama::host::roles | hds-llama::budget, hds-llama::cluster, hds-llama::config, hds-llama::diar, hds-llama::dispatch, hds-llama::error, hds-llama::facade::Backend, hds-llama::gguf, hds-llama::pause, hds-llama::registry, hds-llama::resident, hds-llama::vram |
 | hds-llama::http | hds-llama::error |
 | hds-llama::registry | hds-llama::cluster, hds-llama::config, hds-llama::device, hds-llama::error, hds-llama::runtime |
 | hds-llama::resident | hds-llama::error |
@@ -1839,37 +1880,41 @@ An edge = one module uses another. Unique edges: 242.
 | hds-search::snippet | hds-search::fts |
 | hds-transcribe::client | hds-transcribe::error, hds-transcribe::params |
 | hds-transcribe::settings | hds-transcribe::params |
+| hds-ui::access | hds-ui::middleware |
+| hds-ui::chat_model | hds-ui::llm_host, hds-ui::routes |
+| hds-ui::daemons | hds-ui::llm_host |
+| hds-ui::router | hds-ui::access, hds-ui::anonymize, hds-ui::chat_model, hds-ui::daemons, hds-ui::llm_host, hds-ui::routes, hds-ui::services |
 | hds-ui::routes::agent | hds-ui::agent |
 
 ### 4.3 God-object candidates (score)
 
 | Module | LOC | pub | fan-in | fan-out |
 |---|---|---|---|---|
-| hds-core::config (`crates\hds-core\src\config\mod.rs`) | 1335 | 55 | 11 | 1 |
-| hds-llama::host (`crates\hds-llama\src\host\mod.rs`) | 1144 | 44 | 1 | 12 |
+| hds-core::config (`crates\hds-core\src\config\mod.rs`) | 1325 | 55 | 12 | 1 |
+| hds-llama::host (`crates\hds-llama\src\host\mod.rs`) | 1128 | 44 | 1 | 12 |
 | hds-agent::mirror (`crates\hds-agent\src\mirror\mod.rs`) | 1952 | 28 | 8 | 2 |
 | hds-agent::registry_db (`crates\hds-agent\src\registry_db.rs`) | 887 | 33 | 11 | 0 |
-| hds-app::agent_session (`crates\hds-app\src\agent_session.rs`) | 1917 | 52 | 1 | 0 |
 | hds-llama::dispatch (`crates\hds-llama\src\dispatch.rs`) | 1178 | 41 | 4 | 4 |
-| hds-llama::facade (`crates\hds-llama\src\facade.rs`) | 1521 | 40 | 4 | 2 |
-| hds-llama::host::roles (`crates\hds-llama\src\host\roles.rs`) | 1440 | 26 | 2 | 12 |
+| hds-llama::host::roles (`crates\hds-llama\src\host\roles.rs`) | 1426 | 26 | 2 | 12 |
 | hds-llama::cluster (`crates\hds-llama\src\cluster.rs`) | 566 | 30 | 9 | 3 |
-| hds-app::agent_service (`crates\hds-app\src\agent_service.rs`) | 2492 | 41 | 0 | 1 |
 | hds-index::autotranscribe (`crates\hds-index\src\autotranscribe.rs`) | 1575 | 46 | 0 | 3 |
-| hds-ui::lib::lib (`crates\hds-ui\src\lib.rs`) | 2583 | 39 | 0 | 0 |
+| hds-llama::error (`crates\hds-llama\src\error.rs`) | 65 | 2 | 21 | 0 |
+| hds-app::agent_session (`crates\hds-app\src\agent_session\mod.rs`) | 1491 | 37 | 4 | 0 |
 | hds-index::transcribe (`crates\hds-index\src\transcribe.rs`) | 1484 | 37 | 1 | 4 |
 | hds-anonymize::client (`crates\hds-anonymize\src\client.rs`) | 723 | 45 | 0 | 4 |
 | hds-index::pipeline (`crates\hds-index\src\pipeline.rs`) | 966 | 28 | 2 | 8 |
 | hds-agent::gateway (`crates\hds-agent\src\gateway.rs`) | 1112 | 31 | 1 | 6 |
-| hds-llama::error (`crates\hds-llama\src\error.rs`) | 65 | 2 | 18 | 0 |
-| hds-llama::resident (`crates\hds-llama\src\resident.rs`) | 482 | 40 | 3 | 1 |
-| hds-cli::cmd::agent_sync (`crates\hds-cli\src\cmd\agent_sync.rs`) | 1776 | 31 | 1 | 1 |
+| hds-llama::resident (`crates\hds-llama\src\resident.rs`) | 397 | 34 | 5 | 1 |
 | hds-llama::ffi (`crates\hds-llama\src\ffi.rs`) | 230 | 32 | 6 | 0 |
 | hds-llama::vram (`crates\hds-llama\src\vram.rs`) | 640 | 26 | 5 | 2 |
 | hds-agent::run (`crates\hds-agent\src\run.rs`) | 664 | 24 | 0 | 10 |
 | hds-llama::config (`crates\hds-llama\src\config\mod.rs`) | 841 | 17 | 7 | 2 |
+| hds-app::agent_sync (`crates\hds-app\src\agent_sync.rs`) | 1781 | 32 | 0 | 0 |
 | hds-anonymize::protocol (`crates\hds-anonymize\src\protocol.rs`) | 684 | 39 | 1 | 0 |
 | hds-llama::lib::lib (`crates\hds-llama\src\lib.rs`) | 77 | 47 | 0 | 0 |
+| hds-llama::diar (`crates\hds-llama\src\diar.rs`) | 811 | 24 | 3 | 2 |
+| hds-core::service (`crates\hds-core\src\service.rs`) | 1046 | 34 | 0 | 0 |
+| hds-agent::secrets (`crates\hds-agent\src\secrets.rs`) | 833 | 27 | 3 | 0 |
 
 Score = LOC/100 + pub + 3*fan-in + 2*fan-out.
 
@@ -1889,21 +1934,21 @@ Score = LOC/100 + pub + 3*fan-in + 2*fan-out.
 
 При чтении таблицы §4.3 помните: `LOC` там — **весь файл**, тесты входят. У модулей, уже
 разрезанных на подмодули, основную часть занимают `#[cfg(test)]`-блоки: `hds-agent::mirror` —
-≈725 прод-строк из 1952, `hds-llama::host` — ≈61 из 1144, `hds-core::config` — ≈249 из 1335
+≈725 прод-строк из 1952, `hds-llama::host` — ≈61 из 1128, `hds-core::config` — ≈249 из 1325
 (замер шага 16/17, [`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §1.3).
 
 Следить (ниже порога, но растут): `hds-llama::{dispatch,facade,host::roles,cluster}`,
-`hds-agent::{gateway,registry_db}`, `hds-anonymize::{client,protocol}`, `hds-cli::cmd::agent_sync`,
+`hds-agent::{gateway,registry_db}`, `hds-anonymize::{client,protocol}`, `hds-app::agent_sync`,
 `hds-index::{transcribe,pipeline}`.
 
 ### 5.3 Что в графе здорово
 
-* `hds-core` не зависит ни от одного внутреннего крейта — зависимости идут внутрь него.
+* `hds-core` зависит только от листа `hds-platform` — остальные зависимости идут внутрь него.
 * `hds-search` не тянет `hds-ui`/`hds-cli`: направление «данные → интерфейс» соблюдено.
 * Единственное ребро `hds-agent → hds-extract` — переиспользование транспорта sidecar'а, а не копипаста.
 * Вторых реализаций нет: у извлечения, анонимизации, транскрибации и агента ровно по одному клиенту
   (`hds-extract`, `hds-anonymize`, `hds-transcribe`, `hds-agent`).
-* `pub`-поверхность крейтов задана через `pub use` (135 реэкспортов) — модули можно двигать без ломки API.
+* `pub`-поверхность крейтов задана через `pub use` (165 реэкспортов) — модули можно двигать без ломки API.
 
 
 

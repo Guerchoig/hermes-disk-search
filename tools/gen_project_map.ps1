@@ -1,10 +1,12 @@
 # gen_project_map.ps1 - collects data for PROJECT_MAP.md (tree, public API, deps).
 #
 # Output (default %TEMP%\hds-map):
-#   tree.md  - files/modules with purpose (from doc comments), LOC, public item count
-#   api.md   - public items per module (signature first line, no bodies)
-#   deps.md  - crate-level edges from Cargo.toml, module-level use-edges, cycles,
-#              God-object candidates (LOC / public items / fan-in / fan-out)
+#   tree.md     - files/modules with purpose (from doc comments), LOC, public item count
+#   types.md    - public types per module (struct / enum / trait / alias / const)
+#   uses.md     - `pub use` re-exports per module (public surface)
+#   deps.md     - crate-level edges from Cargo.toml, module-level use-edges,
+#                 God-object candidates (LOC / public items / fan-in / fan-out)
+#   portable.md - portable runtimes and directories outside git (section 1.4 of the map)
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen_project_map.ps1
