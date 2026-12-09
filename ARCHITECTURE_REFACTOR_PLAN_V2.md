@@ -590,6 +590,8 @@ crates/
 * **Проверка:** БП; `cargo test -p hds-app`; `cargo test -p hds-ui --test agent_chat --test agent_api`.
 
 ### Фаза G — гигиена
+> **Детальный план с проверкой выполнимости по коду — [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_G.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_G.md); при расхождении с этим разделом верен детальный файл.**
+> Главные поправки: файлов к переносу **91**, а не ~150 (`RELEASE_NOTES_*` и `PLAN_*` остаются); `from .cells import *` в V2-35 не работает — нужны явные импорты; `check_readme.py` править не требуется; `ParsedContent` и `ANON_MARKER`/`PARSER_VERSION` уезжают в `models.py`; `MIGRATION_PLAN_RUST.md` остаётся в корне.
 
 #### V2-35. `file_parser.py` → пакет (часть 1)
 * **Файлы:** `git mv sidecar/hds_anonymize/file_parser.py sidecar/hds_anonymize/file_parser/__init__.py`;
