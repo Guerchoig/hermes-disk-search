@@ -12,7 +12,7 @@
 >
 > **Дата:** 2026-12-03 · ветка `agent-privacy-zone` · после шагов 1–5 плана;
 > дополнено после шага 9 (B-3…B-5 — замечания из
-> [`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6);
+> [`ARCHITECTURE_REFACTOR_STEPS_9.md`](docs/archive/ARCHITECTURE_REFACTOR_STEPS_9.md) §6);
 > дополнено 2026-12-07 после фазы A плана V2 (B-6…B-9 — находки при исполнении
 > [`ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md`](ARCHITECTURE_REFACTOR_PLAN_V2_PHASE_A.md));
 > дополнено 2026-12-07 после фазы B плана V2 (B-10…B-11 — остатки ручной сборки
@@ -146,7 +146,7 @@ cargo fmt --check -p hds-cli
 **Приоритет: P1** (поднят с P2 после шага 15). После шага 16 `hds-app` —
 единственное место use case-ов, а B-1 — последняя копия сборки поиска: без неё
 метрика §4 «3 места → 1» не достигается. Конкретизация работ и риск с `limit` —
-[`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §7.
+[`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §7.
 
 ---
 
@@ -215,7 +215,7 @@ cargo fmt --check -p hds-cli
 > Замечание на будущее: rustc нормализует CRLF→LF **внутри строковых литералов**,
 > поэтому снимок страницы сравнивается в LF-виде (в исходнике файл остаётся CRLF).
 
-**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.1):
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](docs/archive/ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.1):
 маршруты `/api/agent/*` и модули `agent`/`agent_session` теперь компилируются только
 при `feature = "desktop"` без `server`, но страница `page::PAGE`
 (`crates/hds-ui/src/page.rs`, одна константа-шаблон с разметкой и JS) по-прежнему
@@ -282,7 +282,7 @@ cargo test  -p hds-ui --lib --test ui_core --test ui_user
 > без явной фичи даёт UI без профиля (поведение как у серверной сборки) — профиль
 > всегда указывается намеренно, дефолт `cargo build -p hds-cli` остался desktop.
 
-**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.2).
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](docs/archive/ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.2).
 `crates/hds-cli/Cargo.toml` объявляет `hds-ui = { path = "../hds-ui" }` — то есть с
 default-фичами (`desktop`). Критерий шага 9 проверяет сам крейт `hds-ui`; серверный
 **бинарь** `hds` собирается установщиками и по-прежнему тянет desktop-UI.
@@ -311,7 +311,7 @@ default-фичами (`desktop`). Критерий шага 9 проверяет
 | имена, флаги, коды выхода команд CLI | `crates/hds-cli/src/cmd/*` |
 | вывод `hds search` / `hds ask` (текст и JSON) | этот файл, B-1 §B-1.3 |
 | поведение desktop-релиза | сборка без `--features` даёт то же, что сейчас |
-| `.ps1` без BOM — только ASCII | §5 `ARCHITECTURE_REFACTOR_HANDOFF.md` (PowerShell 5.1 читает ANSI) |
+| `.ps1` без BOM — только ASCII | §5 `docs/archive/ARCHITECTURE_REFACTOR_HANDOFF.md` (PowerShell 5.1 читает ANSI) |
 
 **Риски.** Установщики общие для двух профилей: неверный default (например
 `default-features = false` без `features = ["desktop"]`) молча соберёт серверный
@@ -410,14 +410,14 @@ cargo test  -p hds-cli --test config_init
 > профилях — **осознанно**; гейт CLI из B-5 сохранён (`hds anon` без фичи — rc 2,
 > `/api/anonymize/*` — 404), переделывать его под (a) без выигрыша не будем.
 
-**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.3):
+**Откуда.** Шаг 9 плана ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](docs/archive/ARCHITECTURE_REFACTOR_STEPS_9.md) §6 п.3):
 модули `agent`/`agent_session` под cfg, а зависимости `hds-agent`/`hds-anonymize` в
 `crates/hds-ui/Cargo.toml` остаются безусловными — транзитивные крейты компилируются
 и в серверной сборке.
 
 **Что сейчас (проверено по коду).**
 
-> **Обновлено шагом 17** ([`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §5):
+> **Обновлено шагом 17** ([`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §5):
 > `agent.rs`/`agent_session.rs` переехали в `hds-app`, поэтому `hds-agent` у `hds-ui`
 > теперь **только dev-dependency** (стенды интеграционных тестов) — пункт 1 ниже
 > закрыт. `hds-anonymize` тогда остался в проде: карточка «Анонимизация»
@@ -430,7 +430,7 @@ cargo test  -p hds-cli --test config_init
 > **Обновлено (TranscribeService)**: `crates/hds-ui/src/transcribe.rs` (894 LOC)
 > переехал в `hds-app::transcribe_service`, в UI остался фасад — доменного кода в
 > `hds-ui` больше нет ни по индексации, ни по агенту, ни по транскрибации; `dig` по
-> `auto_transcribe.*` в интерфейсе закрыт (см. `ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`
+> `auto_transcribe.*` в интерфейсе закрыт (см. `docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`
 > §4.2).
 
 | Крейт | Кто использует в `hds-ui` | Условие компиляции |
@@ -763,7 +763,7 @@ watcher'у снять lock). Варианты:
   сверить при фазе E, где меняется состав `hds-llama`) и
   `crates/hds-app/src/process.rs:11` (собственный слой «чужие процессы»: разобрать
   в фазе D, иначе рядом с `hds-platform` появится третий путь).
-* **Замечания шага 9** ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](ARCHITECTURE_REFACTOR_STEPS_9.md) §6,
+* **Замечания шага 9** ([`ARCHITECTURE_REFACTOR_STEPS_9.md`](docs/archive/ARCHITECTURE_REFACTOR_STEPS_9.md) §6,
   там же — проверки шага): вкладка «Агент» в HTML серверной сборки — **B-3**,
   проброс фич `desktop`/`server` в `hds-cli` и установщики — **B-4**,
   `optional`-зависимости desktop-части `hds-ui` — **B-5**.

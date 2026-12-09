@@ -341,7 +341,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-app\src\config_edit.rs` | 630 | 7 | Редактирование `config.yaml` из UI с сохранением комментариев — порт `hds/ui_server.py::_set_roots`/`_set_exclude_paths` (строчный редактор, без regex: |
 | `crates\hds-app\src\context.rs` | 315 | 13 | Единый контекст приложения: конфиг, БД, эмбеддинги и sidecar-воркер. |
 | `crates\hds-app\src\domain.rs` | 27 | 7 | Тонкий фасад доменных точек, которые нужны интерфейсам (шаг 16b плана). |
-| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
+| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
 | `crates\hds-app\src\lib.rs` | 63 | 19 | `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1). |
 | `crates\hds-app\src\process.rs` | 156 | 5 | Поиск и запуск исполняемых файлов проекта: общий код интерфейсов. |
 | `crates\hds-app\src\search_service.rs` | 362 | 17 | `SearchService` — единая логика поиска и RAG (`ARCHITECTURE_REFACTOR_PLAN.md` §2.3, паттерн 1). |
@@ -462,7 +462,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-diarize\src\bin\diar_nemotron.rs` | 161 | 0 | Проба W3: Nemotron-3 Diarization на WAV → turns (JSON в формате спайка). |
 | `crates\hds-diarize\src\bin\diar_wav_probe.rs` | 201 | 0 | Проба W0: медиа → WAV 16 кГц mono, измерение ведущей тишины и доли речи. |
-| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
+| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
 | `crates\hds-diarize\src\lib.rs` | 72 | 16 | `hds-diarize` — диаризация Nemotron-3 (Sortformer v3) и аудио-примитивы (`PLAN_DIARIZATION_NEMOTRON.md` W0/W3). |
 | `crates\hds-diarize\src\merge.rs` | 477 | 10 | Сшивка сегментов ASR с turns диаризации и форматирование `.md`/`.srt`. |
 | `crates\hds-diarize\src\ort_env.rs` | 48 | 2 | Единственное ONNX-окружение процесса для диаризации. |
@@ -1890,7 +1890,7 @@ Score = LOC/100 + pub + 3*fan-in + 2*fan-out.
 При чтении таблицы §4.3 помните: `LOC` там — **весь файл**, тесты входят. У модулей, уже
 разрезанных на подмодули, основную часть занимают `#[cfg(test)]`-блоки: `hds-agent::mirror` —
 ≈725 прод-строк из 1952, `hds-llama::host` — ≈61 из 1144, `hds-core::config` — ≈249 из 1335
-(замер шага 16/17, [`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §1.3).
+(замер шага 16/17, [`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`](docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md) §1.3).
 
 Следить (ниже порога, но растут): `hds-llama::{dispatch,facade,host::roles,cluster}`,
 `hds-agent::{gateway,registry_db}`, `hds-anonymize::{client,protocol}`, `hds-cli::cmd::agent_sync`,
