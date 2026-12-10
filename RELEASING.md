@@ -57,7 +57,7 @@
 
 | Ассет | Блокирующий? | Что внутри |
 |---|---|---|
-| `hds-<ver>-windows-x64.zip` (+ `.sha256.txt`) | **да** | приложение: `bin\` (`hds.exe`, `hds_mcp.exe`, `llm_host.exe`), `installers\`, `runtime-manifests\`, `sidecar\` (портативный CPython + `hds_extract` + `hds_transcribe` + `hds_anonymize` + `hds_sidecar` + копия `hds\`; **venv профилей расшифровки и анонимизации не входят** — их собирает установщик), `assets\`, `cline-rules\`, `hermes-skill\`, `shortcuts\windows\`, скрипты установки (`setup.cmd/.ps1`, `install-server.cmd`, `update.cmd`, `install_*.ps1`, `run_*.ps1`), `config.example.yaml` (единственный шаблон для обоих профилей — `hds config init --profile desktop|server`), `README.md`, `README_SERVER_MULTIUSER.md`, `installers\client_readme.md` (памятка пользователя), `NOTICE.md`, `sha256.txt` |
+| `hds-<ver>-windows-x64.zip` (+ `.sha256.txt`) | **да** | приложение: `bin\` (`hds.exe`, `hds_mcp.exe`, `llm_host.exe`), `installers\`, `runtime-manifests\`, `sidecar\` (портативный CPython + `hds_extract` + `hds_transcribe` + `hds_anonymize` + `hds_sidecar` + копия `hds\`; **venv профилей расшифровки и анонимизации не входят** — их собирает установщик), `assets\`, `cline-rules\`, `hermes-skill\`, `shortcuts\windows\`, скрипты установки (`setup.cmd/.ps1`, `install-server.cmd`, `update.cmd`, `install_*.ps1`, `run_*.ps1`), `config.example.yaml` (единственный шаблон для обоих профилей — `hds config init --profile desktop|server`), `profile.txt` (профиль UI поставки: `desktop`/`server`; его читают `install_server.ps1`/`.command` и предупреждают, когда в роли сервера ставят desktop-сборку), `README.md`, `README_SERVER_MULTIUSER.md`, `installers\client_readme.md` (памятка пользователя), `NOTICE.md`, `sha256.txt` |
 | `hds-engine-runtime-windows-x64-cuda.zip` | **да** | рантайм движка (LLM + ASR) под NVIDIA/CUDA — для **офлайн-установки**; обычный установщик качает его сам по манифесту |
 | `hds-engine-runtime-windows-x64-vulkan.zip` | **да** | тот же рантайм под Vulkan (AMD/Intel, машины без NVIDIA) — тоже для офлайн-установки |
 | `hds-client-<ver>-windows-x64.zip` (+ `.sha256.txt`) | **да** | тонкий клиент (M9): `bin\hds.exe`, мастер `setup-client.*`, правило/скилл, `version.txt`, `sha256.txt`; тот же файл вложен в серверную поставку (`client/`) |
@@ -191,12 +191,12 @@ SemVer: тег `vMAJOR.MINOR.PATCH` — он же имя релиза.
    `server-multiuser`, `anonymizer-sidecar` и исторические).
 5. **Тег и выпуск** — тег-пуш (канонический путь) или `workflow_dispatch`:
    ```powershell
-   git tag v0.27.0
-   git push origin v0.27.0            # release.yml сработает на push тега
+   git tag v0.28.0
+   git push origin v0.28.0            # release.yml сработает на push тега
    gh run watch                       # следить за прогоном
 
    # либо вручную с указанием ветки:
-   gh workflow run release.yml --ref agent-privacy-zone -f version=v0.27.0
+   gh workflow run release.yml --ref agent-privacy-zone -f version=v0.28.0
    ```
    Ветку указывать обязательно, если релиз делается не из `main`.
 6. **Проверка релиза:** на странице релиза все ассеты на месте (Windows-приложение +
@@ -210,11 +210,11 @@ SemVer: тег `vMAJOR.MINOR.PATCH` — он же имя релиза.
 | Джоба | Раннер | Блокирует? | Что делает |
 |---|---|---|---|
 | `check-version` | ubuntu | да | версия тега/входа = `__version__` в `hds/__init__.py` |
-| `test-rust` | ubuntu | да | `fmt --check`, `clippy -D warnings`, `cargo check --workspace --all-targets` (проверка не-Windows веток без запуска тестов) |
-| `test-rust-windows` | windows | да | `cargo test --workspace` на поставляемой платформе (Windows-only тесты путей `C:\…` на Linux падают) |
+| `test-rust` | ubuntu | да | `fmt --check`, `clippy -D warnings`, `cargo check --workspace --all-targets` (проверка не-Windows веток без запуска тестов). Server-профиль (`cargo check -p hds-cli --no-default-features --features server,anonymize`, V2-1) и джоба `docs` — в `rust.yml`, см. §1 |
+| `test-rust-windows` | windows | да | сборка Node-воркера агента + `cargo test --workspace` на поставляемой платформе (Windows-only тесты путей `C:\…` на Linux падают). Server profile check и `server_routes` (в серверной сборке `/api/agent/*` = 404) тоже исполняются в `rust.yml` |
 | `test-python` | ubuntu | да | `python -m unittest discover sidecar/tests` (`PYTHONPATH=sidecar`; numpy/PyYAML + python-docx/openpyxl/lxml для набора анонимизации) — извлечение, расшифровка, глоссарий, LLM-валидатор, анонимизация |
 | `build-sidecar-windows` | windows | да | самодостаточный sidecar (портативный CPython + `hds_extract` + `hds_transcribe` + `hds_anonymize` + `hds_sidecar` + копия `hds`, `uv`) |
-| `build-windows` | windows | да | релизные бинарники, стейджинг `dist\hds-<ver>-windows-x64`, вложенный клиентский пакет (`client/`) + `version.txt`, `zip` + `sha256`, smoke (`hds.exe --help`, наличие `client/`, наличие `sidecar\hds_transcribe|hds_sidecar`, каталог `sidecar` с `hds_anonymize` и `transcribe-check --json` → `engine=python`, `anon --help`) |
+| `build-windows` | windows | да | релизные бинарники, стейджинг `dist\hds-<ver>-windows-x64`, вложенный клиентский пакет (`client/`) + `version.txt` + `profile.txt`, `zip` + `sha256`, smoke (`hds.exe --help`, наличие `client/`, наличие `sidecar\hds_transcribe|hds_sidecar`, каталог `sidecar` с `hds_anonymize` и `transcribe-check --json` → `engine=python`, `anon --help`); needs: test-rust, test-rust-windows, test-python, build-sidecar-windows |
 | `fetch-engine-runtime-windows-cuda` | windows | да | рантайм движка по манифесту (sha256) под CUDA → `hds-engine-runtime-windows-x64-cuda.zip` |
 | `fetch-engine-runtime-windows-vulkan` | windows | да | то же под Vulkan → `hds-engine-runtime-windows-x64-vulkan.zip` |
 | `release` | windows | — | публикует релиз, если **Windows-джобы** успешны (`build-windows` + оба рантайма); здесь же — вложение Windows-клиентского пакета в серверный архив и пересчёт его sha256. Mac-джоб и mac-ассетов нет |
@@ -229,15 +229,17 @@ SemVer: тег `vMAJOR.MINOR.PATCH` — он же имя релиза.
 
 ```powershell
 # Windows: приложение (sidecar — собранный: -WithSidecar, либо готовый каталог -SidecarDir)
-powershell -File installers\build_rust_release.ps1 -Version 0.27.0 -WithSidecar
+# Профиль поставки — -Profile desktop (по умолчанию; агент и /api/agent/* в сборке) или
+# server (--no-default-features --features server,anonymize; профиль пишется в profile.txt).
+powershell -File installers\build_rust_release.ps1 -Version 0.28.0 -WithSidecar -Profile desktop
 
 # офлайн-рантаймы движка (оба варианта)
 powershell -File installers\fetch_engine_runtime.ps1 -EngineDir dist\engine-cuda   -Backend cuda
 powershell -File installers\fetch_engine_runtime.ps1 -EngineDir dist\engine-vulkan -Backend vulkan
 
-gh release create v0.27.0 --title "v0.27.0 - hermes-disk-search" --target <commit> `
-  --notes-file RELEASE_NOTES_0.27.0.md dist\hds-0.27.0-windows-x64.zip `
-  dist\hds-0.27.0-windows-x64.zip.sha256.txt <…остальные Windows-ассеты…>
+gh release create v0.28.0 --title "v0.28.0 - hermes-disk-search" --target <commit> `
+  --notes-file RELEASE_NOTES_0.28.0.md dist\hds-0.28.0-windows-x64.zip `
+  dist\hds-0.28.0-windows-x64.zip.sha256.txt <…остальные Windows-ассеты…>
 ```
 
 macOS-сборка вручную не выпускается; `build_rust_release_macos.sh` — legacy.
@@ -306,6 +308,14 @@ macOS-сборка вручную не выпускается; `build_rust_relea
   Ассеты рантайма в самом релизе продукта CI пакетирует заново (`Compress-Archive`),
   поэтому их sha256 **не равен** манифесту — сверять хеш нужно с зеркалом
   (`engine-runtime-v1.15`), а установщик всегда качает архив по манифесту.
+- **Серверная поставка — отдельный профиль сборки (B-4, V2-1).** `build_rust_release.ps1`
+  принимает `-Profile desktop|server`: `server` собирает `hds-cli` как
+  `--no-default-features --features server,anonymize` (вкладка «Агент» и маршруты
+  `/api/agent/*` компилируются из сборки), остальные бинари — отдельным вызовом `cargo`.
+  Профиль пишется в `profile.txt` в корне архива; `install_server.ps1`/`.command` читают
+  его и предупреждают, когда desktop-поставку ставят в роли сервера. Обычная поставка
+  (релизный ассет) — `desktop`. Добавлять `--features desktop` в server-команду нельзя
+  (фичи не аддитивны: `--no-default-features` их отключает).
 - **Не выпускать с красными тестами** и не «глушить» мигающие тесты: `test-rust`
   блокирует выпуск, а мигание почти всегда означает гонку/тайминг в продукте.
 - **Сборка релиза — только Windows, но код остаётся кросс-платформенным.** Блокирующая
