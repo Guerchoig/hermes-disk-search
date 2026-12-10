@@ -169,7 +169,7 @@ pub struct EmbeddingConfig {
     pub base_url: String,
     /// `embedding.model`.
     pub model: String,
-    /// `embedding.batch_size` (дефолт 64 — `hds_index::embed::DEFAULT_BATCH`).
+    /// `embedding.batch_size` (дефолт 64 — `hds_core::embed::DEFAULT_BATCH`).
     pub batch_size: i64,
 }
 

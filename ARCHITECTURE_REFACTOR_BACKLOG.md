@@ -737,6 +737,12 @@ watcher'у снять lock). Варианты:
 
 ## B-14 — устаревшие doc-ссылки после переносов V2-12/V2-14
 
+> **Статус: сделано.** В `crates/hds-core/src/config/schema.rs:172` путь
+> `hds_index::embed::DEFAULT_BATCH` заменён на `hds_core::embed::DEFAULT_BATCH` (константа
+> переехала туда ещё в V2-12). В `crates/hds-diag/src/transcribe.rs:210` из комментария убран
+> путь `hds_llama::diar::Backend::parse` (крейта `hds-llama` в зависимостях `hds-diag` нет и не
+> нужно) — оставлен смысл «разбор backend-строки в `llama`-слое». Проверено: `git grep 'hds_index' -- crates/hds-core` и `git grep 'hds_llama' -- crates/hds-diag` пусты; поведение и тексты не менялись.
+
 **Зачем.** Два комментария ссылаются на пути, которых после фазы C больше нет:
 читатель идёт по ссылке и не находит символ. Одна из этих ссылок уже стоила работы —
 из-за упоминания `hds_llama` в `diag/transcribe.rs` план V2 числил `hds-llama` в

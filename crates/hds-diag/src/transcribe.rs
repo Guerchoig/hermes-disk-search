@@ -207,7 +207,7 @@ pub fn diarization_summary(cfg: &Config) -> DiarSummary {
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    // Список строгий, как `hds_llama::diar::Backend::parse`: неизвестное значение
+    // Список строгий, как разбор backend-строки в `llama`-слое: неизвестное значение
     // не роняет хост — backend выбирается автоматически (предупреждение ниже).
     let parsed = match configured.as_deref() {
         None => None,
