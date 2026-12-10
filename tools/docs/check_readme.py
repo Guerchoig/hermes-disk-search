@@ -23,6 +23,17 @@ import re
 import sys
 from pathlib import Path
 
+# Windows-раннеры и консоли по умолчанию не используют UTF-8 (cp1252/cp866), а вывод
+# здесь — кириллица: без этой настройки `print` падает UnicodeEncodeError в CI (джоба
+# docs, прогон 48547788522, 10.12.2026). Переключение стримов в UTF-8 — на любой
+# платформе; на системах с «честным» UTF-8 это no-op.
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError, ValueError):
+        pass
+
 BEGIN = re.compile(r"^\s*<!--\s*docs:(server|client):begin\s*-->\s*$", re.M)
 END = re.compile(r"^\s*<!--\s*docs:(server|client):end\s*-->\s*$", re.M)
 
