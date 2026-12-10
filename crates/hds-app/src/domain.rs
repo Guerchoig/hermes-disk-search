@@ -12,7 +12,7 @@
 //!
 //! Это не сервис. `transcribe.rs` (894 LOC) остаётся доменной вкладкой UI, и
 //! правильный следующий шаг — `TranscribeService` (§4.2
-//! [`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`]); пока фасад фиксирует ровно тот
+//! [`docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`]); пока фасад фиксирует ровно тот
 //! минимум, который интерфейсам действительно нужен.
 
 pub use hds_index::autotranscribe::{append_queue, job_for, AutoTranscribeConfig, FileMeta};

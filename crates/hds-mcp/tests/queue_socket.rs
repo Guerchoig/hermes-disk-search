@@ -360,7 +360,7 @@ fn queue_disabled_keeps_m3_behaviour() {
     std::env::remove_var("HDS_ROOT");
 }
 
-/// T0.9 (F9 из M4_CODE_REVIEW.md): обрыв клиента во время ожидания слота —
+/// T0.9 (F9 из docs/archive/M4_CODE_REVIEW.md): обрыв клиента во время ожидания слота —
 /// `QueueReject::Aborted`: место в очереди освобождается, счётчик `aborted`
 /// растёт, ответ не отправляется (соединение уже закрыто клиентом).
 #[test]

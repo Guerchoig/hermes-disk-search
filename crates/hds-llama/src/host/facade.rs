@@ -425,7 +425,7 @@ impl Backend for ClusterBackend {
             .unwrap_or(false);
         // W1: язык ASR. Тело `language` ("" = авто) → дефолт продукта `ru`.
         // Без фиксации языка whisper выдаёт английские галлюцинации на тишине
-        // (`DIARIZATION_NEMOTRON_HANDOFF.md` п. 5, спайк §8).
+        // (`docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md` п. 5, спайк §8).
         let language = language_from_body(body);
         // W4: backend диаризации. Тело `diarization_backend` сильнее конфига
         // (решение владельца 21.10.2026), иначе — `diarization.backend`, а при

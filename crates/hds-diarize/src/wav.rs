@@ -6,7 +6,7 @@
 //! а тихое «пересемплирование на лету» скрыло бы ошибку декодера.
 //!
 //! `hound`/`symphonia` не подключаем (правило «никаких новых зависимостей»,
-//! `DIARIZATION_NEMOTRON_HANDOFF.md` п. 7): разбор RIFF здесь — 80 строк.
+//! `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md` п. 7): разбор RIFF здесь — 80 строк.
 
 use std::fs;
 use std::path::Path;

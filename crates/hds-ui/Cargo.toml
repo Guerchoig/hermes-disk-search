@@ -11,7 +11,7 @@ hds-search = { path = "../hds-search" }
 # Шаг 4 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — через прикладной слой
 # (`SearchService`), а не своей копией логики; отсюда же берётся `AppContext`.
 hds-app = { path = "../hds-app" }
-# Шаг 16 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация, демон и
+# Шаг 16 (docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация, демон и
 # диагностика — через `hds-app` (`IndexService`/`domain`); прямых зависимостей
 # `hds-index` и `hds-extract` у интерфейса больше нет (§2.2).
 # P5 (PLAN_ANONYMIZER_SIDECAR §2.5): карточка «Анонимизация» — типизированный

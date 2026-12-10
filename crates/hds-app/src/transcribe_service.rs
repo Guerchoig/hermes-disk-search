@@ -3,7 +3,7 @@
 //! управление демоном `hds transcribe-watch`.
 //!
 //! Перенесено из `hds-ui/src/transcribe.rs` (`ARCHITECTURE_REFACTOR_PLAN.md` §4.2,
-//! `ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`): это use case-ы прикладного слоя,
+//! `docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`): это use case-ы прикладного слоя,
 //! поэтому они живут в `hds-app`, а интерфейс (`hds-ui`) держит тонкий фасад и
 //! занимается только транспортом. Поведение и тексты ответов сохранены дословно.
 //!

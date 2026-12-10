@@ -16,7 +16,7 @@ use crate::error::{EngineError, Result};
 ///
 /// Продукт русскоязычный: без фиксации языка whisper-large-v3-turbo на тишине и
 /// интро выдаёт английские галлюцинации («Thank you.», «Obrigado.»), а после
-/// фиксации — русский текст (спайк `REPORT.md` §8, `DIARIZATION_NEMOTRON_HANDOFF.md`
+/// фиксации — русский текст (спайк `REPORT.md` §8, `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`
 /// п. 5). Пустая строка в теле/конфиге = осознанная авто-детекция.
 pub const DEFAULT_WHISPER_LANGUAGE: &str = "ru";
 

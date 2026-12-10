@@ -1,5 +1,5 @@
 //! `IndexService` — use case-ы индексации и демона индексации
-//! (`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16).
+//! (`docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16).
 //!
 //! До шага 16 эта логика была скопирована в двух интерфейсах:
 //! `hds-ui::index_action`/`run_index_bg`/`watch_*` и `hds-mcp::tools`

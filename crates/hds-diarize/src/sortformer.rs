@@ -28,7 +28,7 @@ use crate::{ort_env, DiarizeError, Result, SAMPLE_RATE};
 
 /// Ожидаемый размер модели Nemotron-3 (байт) — быстрая проверка до хеширования.
 pub const NEMOTRON_SIZE: u64 = 400_506_656;
-/// sha256 модели `nemotron3_diar_v3.onnx` (пин, `DIARIZATION_NEMOTRON_HANDOFF.md`).
+/// sha256 модели `nemotron3_diar_v3.onnx` (пин, `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`).
 pub const NEMOTRON_SHA256: &str =
     "915e4fa23b0192ed9fadeb1cdd26847df986d50c92012d177be28d0343bbe03a";
 /// Имя файла модели в каталоге `<models>/nemotron3/`.

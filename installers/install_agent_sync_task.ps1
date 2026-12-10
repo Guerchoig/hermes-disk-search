@@ -2,7 +2,7 @@
 #
 # The task runs `hds agent sync --all` at logon: ONE process for every project in
 # data\agent\projects.json. Each project keeps its own sync.lock, journal, registry
-# and workers (AGENT_A6_STAGES.md A6.2, owner decision B-A6-2 in the plan). Without
+# and workers (docs/archive/AGENT_A6_STAGES.md A6.2, owner decision B-A6-2 in the plan). Without
 # --once the command is a daemon with agent.sync.interval_sec; starting it twice is
 # harmless - every project whose sync.lock is taken is skipped ("already running"),
 # so the logon task and a manual run never conflict.

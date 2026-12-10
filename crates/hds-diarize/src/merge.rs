@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(srt_time(59.9996), "00:01:00,000");
     }
 
-    /// B1 (`DIARIZATION_NEMOTRON_CODE_REVIEW.md`, приложение A): 5-секундный
+    /// B1 (`docs/archive/DIARIZATION_NEMOTRON_CODE_REVIEW.md`, приложение A): 5-секундный
     /// сегмент ASR с **двумя** словами; turns делят его на четыре части с
     /// разными спикерами. До фикса `split_text` паниковал (`clamp(1, 0)`):
     /// слова заканчивались раньше, чем части.

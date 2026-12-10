@@ -133,7 +133,7 @@ fn list_at(cfg: &Config, path: &str) -> Vec<String> {
     Vec::new()
 }
 
-/// Настройки зеркала `agent.sync.*` (A4.2, §4.3 `AGENT_A4_STAGES.md`).
+/// Настройки зеркала `agent.sync.*` (A4.2, §4.3 `docs/archive/AGENT_A4_STAGES.md`).
 ///
 /// Все ключи необязательные; дефолты совпадают с блоком `agent.sync` в
 /// `config.example.yaml`. Значения `0`, отрицательные и нечисловые

@@ -312,7 +312,7 @@ pub fn diarization_summary(cfg: &Config) -> DiarSummary {
 /// Вердикт пункта `diarization` по готовой сводке (диск не трогает — поэтому
 /// тестируется без 400-МБ модели).
 ///
-/// Правила (`DIARIZATION_NEMOTRON_W4_HANDOFF.md` W5):
+/// Правила (`docs/archive/DIARIZATION_NEMOTRON_W4_HANDOFF.md` W5):
 /// * `backend: off` — `ok` (диаризация выключена осознанно);
 /// * `nemotron3` (явно или авто) без модели / с несошедшимся sha256 / без `ffmpeg` —
 ///   `fail`: задание упадёт, fallback в `speech` нет;

@@ -10,7 +10,7 @@ hds-core = { path = "../hds-core" }
 hds-search = { path = "../hds-search" }
 # Шаг 5 (ARCHITECTURE_REFACTOR_PLAN §3): поиск/RAG — тонкий слой над
 # `SearchService`, одного экземпляра логики на все интерфейсы.
-# Шаг 16 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация/демон/диагностика —
+# Шаг 16 (docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): индексация/демон/диагностика —
 # тоже через `hds-app` (`IndexService`), поэтому прямых зависимостей `hds-index`
 # и `hds-extract` здесь больше нет.
 hds-app = { path = "../hds-app" }

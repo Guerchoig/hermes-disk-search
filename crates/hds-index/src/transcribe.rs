@@ -52,7 +52,7 @@ pub const DEFAULT_DIARIZATION_FEED_MS: f64 = 10_800_001.0;
 /// Дефолт `auto_transcribe.diarization_backend` — `nemotron3`
 /// (`PLAN_DIARIZATION_NEMOTRON.md` §7 п. 5, решение владельца №13 от 21.10.2026).
 ///
-/// F2 (`DIARIZATION_NEMOTRON_CODE_REVIEW.md` B2): это **только значение по
+/// F2 (`docs/archive/DIARIZATION_NEMOTRON_CODE_REVIEW.md` B2): это **только значение по
 /// умолчанию для диагностики** ([`DiarizationSettings::backend`]): в тело
 /// `/internal/transcribe` backend уходит, лишь когда ключ
 /// `auto_transcribe.diarization_backend` задан явно

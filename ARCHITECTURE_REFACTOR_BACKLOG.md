@@ -815,6 +815,12 @@ watcher'у снять lock). Варианты:
 
 ## B-16 — имена архивных документов в комментариях кода
 
+> **Статус: сделано.** В 18 упоминаниях архивных документов в коде дописан префикс `docs/archive/`.
+> Уточнение к бэклогу: `*.rs` — **14**, а не 12 (список — `G2_PLAN.md` §10.2): 14 `.rs` + 3 `Cargo.toml`
+> (`hds-app`, `hds-mcp`, `hds-ui`) + 1 `.ps1` (`installers/install_agent_sync_task.ps1`, остался
+> ASCII-only). Все — комментарии (`//!`/`///`/`#`); функциональных ссылок (`include_str!`/`env!`) нет.
+> Осталось вне предмета: 4 упоминания в `tools/parity/AGENT_RAG_K1.md` — это документ стенда, не код.
+
 **Зачем.** В коде 18 ссылок на архивные документы (`//!`/`///` в 12 `*.rs`, 3 `Cargo.toml`, 1 `.ps1`) —
 все без пути, только имя (`AGENT_A4_STAGES.md`, `ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md`,
 `DIARIZATION_NEMOTRON_HANDOFF.md`, `M4_CODE_REVIEW.md`, …).

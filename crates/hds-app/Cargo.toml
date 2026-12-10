@@ -19,7 +19,7 @@ hds-index = { path = "../hds-index" }
 hds-diag = { path = "../hds-diag" }
 hds-search = { path = "../hds-search" }
 hds-extract = { path = "../hds-extract" }
-# Шаг 17 (ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): вкладка «Агент» целиком
+# Шаг 17 (docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md): вкладка «Агент» целиком
 # (agent_service/agent_session) — use case-ы прикладного слоя, поэтому `hds-agent`
 # и `hds-anonymize` здесь используются по назначению, а не «в задел».
 hds-agent = { path = "../hds-agent" }
