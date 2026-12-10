@@ -133,6 +133,16 @@ Write-Host "[..] scanning $root"
 $files = @(Get-TrackedFiles $root)
 Write-Host "[..] files found: $($files.Count)"
 
+# Extension buckets come from the whole tracked list (git ls-files), not from the
+# filtered tables below: `.ts` is rendered with Python in the sidecar table and
+# `.sh`/`.command` are outside $textExt, so per-table counts drift from git.
+$extCount = @{}
+foreach ($f in $files) {
+    $e = [System.IO.Path]::GetExtension($f).ToLowerInvariant()
+    if (-not $e) { $e = "(none)" }
+    if ($extCount.ContainsKey($e)) { $extCount[$e]++ } else { $extCount[$e] = 1 }
+}
+
 $rust = @()
 $pys = @()
 $scripts = @()
@@ -161,7 +171,7 @@ foreach ($f in $files) {
         ".md" { $docs += [pscustomobject]@{ Rel = $rel; Lines = $lines.Count } }
     }
 }
-Write-Host "[..] rust=$($rust.Count) py=$($pys.Count) scripts=$($scripts.Count) docs=$($docs.Count)"
+Write-Host "[..] rust=$($rust.Count) py+ts=$($pys.Count) scripts=$($scripts.Count) docs=$($docs.Count)"
 
 
 # ---------------------------------------------------------------- tree.md ----
@@ -227,6 +237,7 @@ $groups = [ordered]@{
     "^AGENT_A" = "Agent phases reports, stages and prompts (A0..A6)"
     "^RELEASE_NOTES" = "Release notes"
     "^(DIARIZATION|PYTHON_SIDECAR|TRANSCRIBE_SERVICE|ANONYMIZER_SIDECAR|DOCS_UNIFIED)" = "Subsystem prompts/reports"
+    "^docs[\\/]archive[\\/]" = "Archived service documents of past passes (index: docs/archive/README.md)"
     "^README" = "Guides (unified README + pointers)"
     "^(RELEASING|STATUS|NOTICE|MIGRATION_PLAN_RUST)" = "Release process, status, licenses, migration plan"
     "^(cline-rules|hermes-skill)[\\/]" = "Assistant rules and the Hermes skill"
@@ -237,7 +248,17 @@ foreach ($k in $groups.Keys) {
     if ($n -gt 0) { [void]$tree.Add("| ``$k`` | $n | $($groups[$k]) |") }
 }
 [void]$tree.Add("")
-[void]$tree.Add("Files scanned: $($files.Count); .rs: $($rust.Count), .py: $($pys.Count), scripts: $($scripts.Count), .md: $($docs.Count).")
+$bucketOrder = @(".rs", ".py", ".ts", ".ps1", ".cmd", ".sh", ".command", ".md")
+$bucketParts = @()
+$bucketSum = 0
+foreach ($e in $bucketOrder) {
+    $n = 0
+    if ($extCount.ContainsKey($e)) { $n = $extCount[$e] }
+    $bucketSum += $n
+    $bucketParts += ("{0}: {1}" -f $e, $n)
+}
+$otherCount = $files.Count - $bucketSum
+[void]$tree.Add("Files scanned: $($files.Count); " + ($bucketParts -join ", ") + ", other: $otherCount.")
 Set-Content -LiteralPath (Join-Path $OutDir "tree.md") -Value $tree -Encoding UTF8
 Write-Host "[ok] tree.md"
 
