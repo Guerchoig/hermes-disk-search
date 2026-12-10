@@ -28,8 +28,8 @@
 |---|---|
 | Языки | Rust (ядро, CLI, UI, MCP, движок), Python (sidecar-воркеры), TypeScript (воркер агента), PowerShell (установка/обслуживание) |
 | Крейтов Rust | 18 (`crates/*`), из них библиотечных 17 + `hds-cli` (бинарь) |
-| Файлов в git | 950: `.rs` 335, `.py` 127, `.md` 206, скриптов 68 (`.ps1` 50, `.cmd` 5, `.sh`/`.command` 13) |
-| Портативные рантаймы вне git | 82 975 файлов, ~15,7 ГиБ: Node.js + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,5 ГБ, модели 1,0 ГБ, `target/` 3,5 ГБ (§1.4) |
+| Файлов в git | 951: `.rs` 334, `.py` 127, `.md` 208, скриптов 68 (`.ps1` 50, `.cmd` 5, `.sh`/`.command` 13) |
+| Портативные рантаймы вне git | 91 384 файла, ~40,5 ГиБ: Node.js + CPython 3.12.14, `venv-anonymize` 3,3 ГБ, `venv-transcribe` 7,6 ГБ, модели 1,0 ГБ, `target/` 28,1 ГБ (§1.4) |
 | Бинари | `hds.exe` (`hds-cli`), `hds_mcp.exe`, `llm_host.exe` (`hds-llama`) |
 | Циклов в модульном графе | **0**: цикл `hds-mcp::server ↔ hds-mcp::schema` закрыт — `Scope` вынесен в `crates/hds-mcp/src/scope.rs` |
 | God-object кандидаты (топ-5, §4.3) | `hds-core::config` (1325 LOC), `hds-llama::host` (1128), `hds-agent::mirror` (1952), `hds-agent::registry_db` (887), `hds-llama::dispatch` (1178) |
@@ -92,17 +92,17 @@ sidecar-воркеров, скачанные модели, состояние (d
 | Directory | Files | Size, MB | What |
 |---|---|---|---|
 | `sidecar\node` | 1985 | 100.8 | Portable Node.js for the agent worker |
-| `sidecar\python` | 6799 | 250.6 | Portable CPython used by the sidecar venvs |
-| `sidecar\venv-anonymize` | 24725 | 3395.4 | Python venv of the anonymization worker (NER, office) |
-| `sidecar\venv-transcribe` | 42832 | 7701.2 | Python venv of the transcription worker (ASR, diarization) |
+| `sidecar\python` | 5286 | 220.1 | Portable CPython used by the sidecar venvs |
+| `sidecar\venv-anonymize` | 21771 | 3335.7 | Python venv of the anonymization worker (NER, office) |
+| `sidecar\venv-transcribe` | 37872 | 7603.7 | Python venv of the transcription worker (ASR, diarization) |
 | `models` | 19 | 989.1 | Local models downloaded by installers |
-| `data` | 18 | 0.4 | Runtime state: label DB, logs, auto-transcribe artifacts, bench DB |
-| `dist` | 13 | 50.5 | Staged release trees and archives built by installers |
+| `data` | 12 | 0.3 | Runtime state: label DB, logs, auto-transcribe artifacts, bench DB |
+| `dist` | 0 | 0 | Staged release trees and archives built by installers |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts |
 | `tools\parity\out` | 52 | 1.2 | Bench outputs and vendored portable Python for sidecar checks |
-| `target` | 6516 | 3546.3 | Cargo build artifacts (debug + release binaries) |
+| `target` | 24371 | 28145.9 | Cargo build artifacts (debug + release binaries) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
-| **total** | **82975** | **16104.2** | these directories are outside git |
+| **total** | **91384** | **40465.5** | these directories are outside git |
 
 #### 1.4.2 `sidecar\node` - portable Node.js
 
@@ -116,8 +116,8 @@ sidecar-воркеров, скачанные модели, состояние (d
 
 #### 1.4.3 `sidecar\python` - portable CPython
 
-* `sidecar\python\cpython-3.12-windows-x86_64-none` - 6795 files, 250.6 MB, `Python 3.12.14`
-* `sidecar\python\cpython-3.12.14-windows-x86_64-none` - 6795 files, 250.6 MB, `Python 3.12.14`
+* `sidecar\python\cpython-3.12-windows-x86_64-none` - 5282 files, 220.1 MB, `Python 3.12.14`
+* `sidecar\python\cpython-3.12.14-windows-x86_64-none` - 5282 files, 220.1 MB, `Python 3.12.14`
 * marker `.hds-python`: (empty)
 * marker `.hds-deps`: (empty)
 * marker `.lock`: (empty)
@@ -137,7 +137,7 @@ dlls=nvidia-cublas-cu12,nvidia-cuda-runtime-cu12,nvidia-cudnn-cu12,nvidia-cufft-
 ```
 * installed distributions: 67
 * key distributions: gliner-0.2.28, huggingface_hub-1.33.0, natasha-1.6.0, navec-0.10.0, numpy-2.5.5, onnxruntime_gpu-1.24.4, openpyxl-3.1.5, pymorphy2_dicts_ru-2.4.417127.4579844, pymorphy2-0.9.1, slovnet-0.6.0, torch-2.13.0, transformers-5.13.1
-* size: 24725 files, 3395.4 MB
+* size: 21771 files, 3335.7 MB
 
 #### 1.4.5 `sidecar\venv-transcribe` - Python venv of the worker
 
@@ -153,7 +153,7 @@ torch_index=https://download.pytorch.org/whl/cu128
 ```
 * installed distributions: 110
 * key distributions: gigaam-0.2.0, lightning_utilities-0.15.3, lightning-2.6.6, numpy-2.5.4, onnxruntime-1.23.2, pyannote_audio-4.0.0, pyannote_core-6.1.0, pyannote_database-6.1.1, pyannote_metrics-4.2.0, pyannote_pipeline-4.1.0, pyannoteai_sdk-0.4.0, silero_vad-6.2.3, soundfile-0.14.0, torch_audiomentations-0.12.0, torch_pitch_shift-1.2.5, torch-2.8.0+cu128, torchaudio-2.8.0+cu128, torchcodec-0.17.0, torchmetrics-1.9.0, transformers-4.57.1
-* size: 42832 files, 7701.2 MB
+* size: 37872 files, 7603.7 MB
 
 #### 1.4.6 `models` - local models (downloaded by installers)
 
@@ -184,37 +184,23 @@ torch_index=https://download.pytorch.org/whl/cu128
 | File | MB |
 |---|---|
 | `data\anonymize.db` | 0.3 |
-| `data\_anon_test_backup_20261204-153033\anonymize.db-shm` | 0 |
-| `data\_anon_test_backup_20261204-153033\anonymize.db` | 0 |
-| `data\anonymize.db.v1-20261204-153057.bak` | 0 |
-| `data\_anon_test_backup_20261204-153033\config.yaml` | 0 |
-| `data\config.yaml.bak-20261001` | 0 |
 | `data\access.example.yaml` | 0 |
 | `data\auto-transcribe\frag60-2.speakers.json` | 0 |
 | `data\auto-transcribe\frag60.speakers.json` | 0 |
-| `data\auto-transcribe\frag60.orig.md` | 0 |
 | `data\auto-transcribe\frag60-2.orig.md` | 0 |
+| `data\auto-transcribe\frag60.orig.md` | 0 |
 | `data\auto-transcribe-queue.jsonl` | 0 |
 | `data\_c7.txt` | 0 |
 | `data\auto-transcribe\transcribe-worker.log` | 0 |
 | `data\llm-host.heartbeat.json` | 0 |
 | `data\anonymized\doc.anonymized.txt` | 0 |
 | `data\llm-host.pid` | 0 |
-| `data\_anon_test_backup_20261204-153033\anonymize.db-wal` | 0 |
-
-#### 1.4.8 `dist` - staged release trees and archives
-
-| Entry | MB | Kind |
-|---|---|---|
-| `hds-client-0.0.0-test-windows-x64` | 37.1 | staged tree (11 files) |
-| `hds-client-0.0.0-test-windows-x64.zip` | 13.4 | archive |
-| `hds-client-0.0.0-test-windows-x64.zip.sha256.txt` | 0 | checksum |
 
 #### 1.4.9 Build artifacts and other non-git directories
 
 | Directory | Files | Size, MB | What |
 |---|---|---|---|
-| `target` | 6516 | 3546.3 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
+| `target` | 24371 | 28145.9 | Cargo artifacts; `target\release\*.exe` are the binaries under test |
 | `tools\parity\out` | 52 | 1.2 | Bench outputs, vendored portable Python for sidecar checks, spike sandboxes |
 | `out` | 3 | 0 | Scratch directory of the bench/install scripts (logs, downloads) |
 | `.venv` | 13 | 68.7 | Developer venv at the repo root |
@@ -240,6 +226,7 @@ Release binaries in `target\release`:
 | `a7_multiinstance_probe.exe` | 22.6 | 2026-12-01 16:26 |
 | `asr_lang_probe.exe` | 22.5 | 2026-12-01 16:26 |
 
+
 ## 2. Дерево файлов и модулей
 
 Таблица на каждый файл: `LOC` — строк, `pub` — число публичных объявлений, `Назначение` —
@@ -253,6 +240,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 Портативные рантаймы (`sidecar\node`, `sidecar\python`, venv'ы) и служебные каталоги вне git
 (`models`, `data`, `dist`, `target`, `tools\parity\out`) в это дерево не входят — они описаны
 в §1.4.
+
 
 
 ### crates/hds-agent - 18909 lines, 32 files
@@ -328,7 +316,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-app\src\config_edit.rs` | 630 | 7 | Редактирование `config.yaml` из UI с сохранением комментариев — порт `hds/ui_server.py::_set_roots`/`_set_exclude_paths` (строчный редактор, без regex: |
 | `crates\hds-app\src\context.rs` | 315 | 13 | Единый контекст приложения: конфиг, БД, эмбеддинги и sidecar-воркер. |
 | `crates\hds-app\src\domain.rs` | 28 | 7 | Тонкий фасад доменных точек, которые нужны интерфейсам (шаг 16b плана). |
-| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
+| `crates\hds-app\src\index_service.rs` | 788 | 30 | `IndexService` — use case-ы индексации и демона индексации (`docs/archive/ARCHITECTURE_REFACTOR_PLAN_STEPS_16_17.md` §3, шаг 16). |
 | `crates\hds-app\src\lib.rs` | 67 | 20 | `hds-app` — прикладной слой (use cases) между интерфейсами и доменом (`ARCHITECTURE_REFACTOR_PLAN.md` §2.1). |
 | `crates\hds-app\src\process.rs` | 156 | 5 | Поиск и запуск исполняемых файлов проекта: общий код интерфейсов. |
 | `crates\hds-app\src\search_service.rs` | 362 | 17 | `SearchService` — единая логика поиска и RAG (`ARCHITECTURE_REFACTOR_PLAN.md` §2.3, паттерн 1). |
@@ -337,7 +325,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-app\src\sidecar_pool.rs` | 501 | 16 | Пул общих sidecar-воркеров: переиспользование Python-процесса между запросами. |
 | `crates\hds-app\src\transcribe_service.rs` | 928 | 13 | Задача «Транскрибация» (`PLAN_AUTO_TRANSCRIBE.md` §8): список файлов `out_dir`, чтение превью, детект меток спикеров, **подстановка имён** на месте (+`.bak`) и |
 
-### crates/hds-cli - 13715 lines, 49 files
+### crates/hds-cli - 13716 lines, 49 files
 
 `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7).
 
@@ -373,7 +361,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-cli\src\cmd\whisper_check.rs` | 10 | 1 | Устаревшее имя `hds whisper-check` — алиас `transcribe-check` (P1). |
 | `crates\hds-cli\src\lib.rs` | 18 | 2 | `hds-cli` — CLI ядра индексации (`MIGRATION_PLAN_RUST.md` §2.4, §3.3; задача B7). |
 | `crates\hds-cli\src\main.rs` | 354 | 0 | `hds` — бинарь CLI ядра (задача B7). Свой разбор argv (`clap` недоступен offline). |
-| `crates\hds-cli\src\support.rs` | 116 | 10 | Общие помощники CLI: конфиг/БД, адресация ролей фасада, резолвинг `shared:<role>`, поиск бинарей в `PATH`, формат даты. |
+| `crates\hds-cli\src\support.rs` | 117 | 10 | Общие помощники CLI: конфиг/БД, адресация ролей фасада, резолвинг `shared:<role>`, поиск бинарей в `PATH`, формат даты. |
 | `crates\hds-cli\tests\agent_acceptance.rs` | 895 | 0 | A3.6 — приёмка A3 (e2e, mock-провайдер): агент читает образ через `office_read`, ищет через `disk-search` (живой `hds mcp --http`, маршрут |
 | `crates\hds-cli\tests\agent_init.rs` | 231 | 0 | `hds agent init` / `hds agent token` (TR-4.2, TR-4.3): сброс индекса и токен проекта. Индексация в тесте не запускается (`--no-index`) — проверяется |
 | `crates\hds-cli\tests\agent_project_rm.rs` | 333 | 0 | A6.5: `hds agent project rm` — удаление проекта из анонимной зоны. |
@@ -465,7 +453,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-diarize\src\bin\diar_nemotron.rs` | 161 | 0 | Проба W3: Nemotron-3 Diarization на WAV → turns (JSON в формате спайка). |
 | `crates\hds-diarize\src\bin\diar_wav_probe.rs` | 201 | 0 | Проба W0: медиа → WAV 16 кГц mono, измерение ведущей тишины и доли речи. |
-| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
+| `crates\hds-diarize\src\decode.rs` | 115 | 1 | Декодирование медиа в WAV 16 кГц mono через CLI `ffmpeg` — **вариант A** (`docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`, решение владельца №2): медиа декодируется |
 | `crates\hds-diarize\src\lib.rs` | 72 | 16 | `hds-diarize` — диаризация Nemotron-3 (Sortformer v3) и аудио-примитивы (`PLAN_DIARIZATION_NEMOTRON.md` W0/W3). |
 | `crates\hds-diarize\src\merge.rs` | 477 | 10 | Сшивка сегментов ASR с turns диаризации и форматирование `.md`/`.srt`. |
 | `crates\hds-diarize\src\ort_env.rs` | 48 | 2 | Единственное ONNX-окружение процесса для диаризации. |
@@ -488,7 +476,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-extract\tests\worker_autorestart.rs` | 115 | 0 | Тест авто-перезапуска: упавший воркер поднимается заново и запрос повторяется. |
 | `crates\hds-extract\tests\worker_live.rs` | 127 | 0 | Live-тест клиента воркера: `hello`/`extract`/`normalize`/ошибка/перезапуск/ `shutdown` (реальный процесс `sidecar/hds_extract/worker.py`). |
 
-### crates/hds-index - 9382 lines, 25 files
+### crates/hds-index - 9374 lines, 24 files
 
 `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`).
 
@@ -496,12 +484,11 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|---|
 | `crates\hds-index\src\autotranscribe.rs` | 1575 | 46 | Автотранскрибация + диаризация «входная папка → выходная» (`PLAN_AUTO_TRANSCRIBE`). |
 | `crates\hds-index\src\chunker.rs` | 425 | 5 | Структурный чанкинг сегментов — дословный порт `hds/chunker.py` (`PLAN_W2_LLM_HOST.md` §5, задача B3). |
-| `crates\hds-index\src\embed.rs` | 6 | 1 | Клиент эмбеддингов — переехал в `hds_core::embed` (V2-12): единственная причина зависимости `hds-search → hds-index` и сам `Embedder` жили здесь. |
 | `crates\hds-index\src\hash.rs` | 68 | 3 | `content_hash` — дословный порт `hds/indexer.py:content_hash` (MIGRATION_PLAN_RUST.md §3.1 п.2: паритет обязателен, иначе полная |
 | `crates\hds-index\src\heartbeat.rs` | 157 | 14 | `index.heartbeat.json` — кросс-процессный статус индексации для UI/MCP (порт части `hds/indexer.py:run_index`) и **R30** (`PLAN_W2_LLM_HOST.md` §5/B4): |
 | `crates\hds-index\src\kinds.rs` | 169 | 19 | Таблицы расширений → вид файла: дословный порт * `hds/extractors.py` (`TEXT_EXTS`/`PDF_EXTS`/`DOCX_EXTS`/`XLSX_EXTS`/`PPTX_EXTS`, |
 | `crates\hds-index\src\lag.rs` | 181 | 5 | Отставание индекса по проекту анонимной зоны (TR-4.7, D9). |
-| `crates\hds-index\src\lib.rs` | 51 | 26 | `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`). |
+| `crates\hds-index\src\lib.rs` | 49 | 24 | `hds-index` — ядро индексации (трек B плана `PLAN_W2_LLM_HOST.md`). |
 | `crates\hds-index\src\pipeline.rs` | 966 | 28 | Конвейер индексации — дословный порт `hds/indexer.py` (`PLAN_W2_LLM_HOST.md` §5/B4). |
 | `crates\hds-index\src\progress.rs` | 521 | 26 | Живой прогресс индексации — порт `hds/progress.py`. |
 | `crates\hds-index\src\sidecar.rs` | 151 | 11 | Адаптер воркера `hds-extract` к трейтам конвейера (`Extractor`/`Lemmatizer`). |
@@ -640,7 +627,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-platform\src\paths.rs` | 37 | 2 | Системный каталог состояния для server-профиля (`PLAN_M2_SERVER_PROFILE.md` §3.2). |
 | `crates\hds-platform\src\process.rs` | 114 | 8 | Живость и завершение процесса — минимальным FFI, без внешних крейтов. Перенесено из `hds-llama/src/resident.rs` (там же — почему kernel32 объявляется |
 
-### crates/hds-search - 2055 lines, 12 files
+### crates/hds-search - 2057 lines, 12 files
 
 `hds-search` — гибридный поиск (`MIGRATION_PLAN_RUST.md` §4.1 W1): порт `hds/search.py`. FTS5 (BM25) + `chunks_vec` (семантика) + CLIP по картинкам,
 
@@ -655,9 +642,9 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `crates\hds-search\tests\project_leak.rs` | 168 | 0 | Тесты на утечку между проектами (M1 T3, приёмка §5): при `projects=["Sales"]` выдача НЕ содержит файлов других проектов — во всех ветках (FTS/vec/CLIP) |
 | `crates\hds-search\tests\project_leak_empty.rs` | 57 | 0 | Some(пусто) = ничего не выдать (M1 T4): пользователь без проектов в server-режиме не должен видеть НИЧЕГО (это защита, а не «без фильтра»). |
 | `crates\hds-search\tests\project_leak_vec.rs` | 135 | 0 | Векторные ветки фильтра проектов (M1 T3): `vec_search_ids` (chunks_vec) и `clip_search_ids` (images_vec, rowid = files.id). Фикстура — как в |
-| `crates\hds-search\tests\real_db_parity.rs` | 147 | 0 | Паритет Rust-поиска на БОЕВОЙ БД по контрольным запросам заказчика (`tools/parity/golden/real_db_queries.json`, W0 §12.3). Требует: |
+| `crates\hds-search\tests\real_db_parity.rs` | 148 | 0 | Паритет Rust-поиска на БОЕВОЙ БД по контрольным запросам заказчика (`tools/parity/golden/real_db_queries.json`, W0 §12.3). Требует: |
 | `crates\hds-search\tests\search_core.rs` | 66 | 0 | Чистые тесты ядра поиска (без БД/сети/воркера): токены, RRF-запрос, сниппет, локация. |
-| `crates\hds-search\tests\search_parity.rs` | 157 | 0 | Паритет порта поиска с golden `search_*.json` (W1). Требует: * `.venv` (Python-воркер лемматизации); |
+| `crates\hds-search\tests\search_parity.rs` | 158 | 0 | Паритет порта поиска с golden `search_*.json` (W1). Требует: * `.venv` (Python-воркер лемматизации); |
 
 ### crates/hds-transcribe - 1925 lines, 5 files
 
@@ -910,7 +897,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | `shortcuts\windows\create_shortcut.ps1` | 22 | Создание ярлыка «Hermes Disk Search» (веб-интерфейс) на рабочем столе и в папке проекта |
 | `tools\docs\build_readme.ps1` | 139 | ============================================================================= tools/docs/build_readme.ps1 - one source of truth, two shipped documents |
 | `tools\gen_portable_map.ps1` | 268 | gen_portable_map.ps1 - describes everything outside git: portable Node/CPython, the two sidecar venvs, local models, runtime state, releases and build artifacts. |
-| `tools\gen_project_map.ps1` | 398 | gen_project_map.ps1 - collects data for PROJECT_MAP.md (tree, public API, deps). |
+| `tools\gen_project_map.ps1` | 421 | gen_project_map.ps1 - collects data for PROJECT_MAP.md (tree, public API, deps). |
 | `tools\md2docx.ps1` | 192 | md2docx.ps1 - convert a Markdown document from the current folder into DOCX with pandoc (https://pandoc.org - a universal document converter that turns |
 | `tools\measure_rss.ps1` | 102 | measure_rss.ps1 — замер резидентной памяти процессов hds (W0, §4 п.1, §12.3). |
 | `tools\parity\agent_a0_sdk\s1_run.ps1` | 175 | - |
@@ -929,17 +916,20 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 |---|---|---|
 | `^PLAN_` | 22 | Plans and accepted decisions (do not rewrite) |
 | `^RELEASE_NOTES` | 49 | Release notes |
+| `^docs[\\/]archive[\\/]` | 92 | Archived service documents of past passes (index: docs/archive/README.md) |
 | `^README` | 3 | Guides (unified README + pointers) |
 | `^(RELEASING|STATUS|NOTICE|MIGRATION_PLAN_RUST)` | 4 | Release process, status, licenses, migration plan |
 | `^(cline-rules|hermes-skill)[\\/]` | 5 | Assistant rules and the Hermes skill |
 | `^(installers|sidecar|engine-patch|tools)[\\/].*\.md$` | 19 | Local READMEs: installers, sidecar, engine patch, benches |
-| `^docs/archive/` | 92 | Служебные документы прошлых этапов: handoff-промты, code-review, журналы (V2-37; индекс — `docs/archive/README.md`) |
+
+Files scanned: 951; .rs: 334, .py: 127, .ts: 8, .ps1: 50, .cmd: 5, .sh: 7, .command: 6, .md: 208, other: 206.
+
 
 ## 3. Публичные интерфейсы и сигнатуры
 
 ### 3.1 Типы: `struct` / `enum` / `trait`
 
-Полный список публичных типов по модулям (385 строк; внутренние тела и приватные поля не приводятся).
+Полный список публичных типов по модулям (387 строк; внутренние тела и приватные поля не приводятся).
 
 #### Public types (generated)
 
@@ -1060,13 +1050,20 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-anonymize::protocol | struct | OfficeResult |
 | hds-anonymize::protocol | struct | HelloInfo |
 | hds-anonymize::settings | struct | Settings |
-| hds-app::agent_session | struct | Turn |
-| hds-app::agent_session | enum | AskError |
-| hds-app::agent_session | struct | AskState |
-| hds-app::agent_session | struct | UiAskUser |
-| hds-app::agent_session | struct | AgentApi |
+| hds-app::agent_session::ask | struct | UiAskUser |
+| hds-app::agent_session::ask | enum | AskError |
+| hds-app::agent_session::ask | struct | AskState |
 | hds-app::agent_session | struct | ApiError |
-| hds-app::agent_session | struct | Item |
+| hds-app::agent_session | struct | AgentApi |
+| hds-app::agent_session::turn | struct | Item |
+| hds-app::agent_session::turn | struct | Turn |
+| hds-app::agent_sync | enum | StopReason |
+| hds-app::agent_sync | enum | PassResult |
+| hds-app::agent_sync | struct | LoopSummary |
+| hds-app::agent_sync | struct | StopSignal |
+| hds-app::agent_sync | struct | SyncLog |
+| hds-app::agent_sync | struct | SyncArgs |
+| hds-app::agent_sync | struct | LiveConfig |
 | hds-app::context | struct | AppContext |
 | hds-app::index_service | enum | ProjectStatusError |
 | hds-app::index_service | struct | WatchSnapshot |
@@ -1083,13 +1080,6 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-app::sidecar_pool | struct | PooledSidecar |
 | hds-app::sidecar_pool | trait | PoolWorker |
 | hds-app::sidecar_pool | struct | SidecarPool |
-| hds-cli::cmd::agent_sync | enum | StopReason |
-| hds-cli::cmd::agent_sync | struct | StopSignal |
-| hds-cli::cmd::agent_sync | enum | PassResult |
-| hds-cli::cmd::agent_sync | struct | LoopSummary |
-| hds-cli::cmd::agent_sync | struct | SyncLog |
-| hds-cli::cmd::agent_sync | struct | SyncArgs |
-| hds-cli::cmd::agent_sync | struct | LiveConfig |
 | hds-cli::cmd::config | enum | MergeOutcome |
 | hds-cli::cmd::config | struct | InitOpts |
 | hds-cli::cmd::db_move | struct | MoveDbArgs |
@@ -1131,8 +1121,12 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-core::db | struct | DbOptions |
 | hds-core::db | struct | FileRow |
 | hds-core::db | struct | Stats |
+| hds-core::embed | struct | Embedder |
 | hds-core::error | enum | CoreError |
 | hds-core::http | struct | Response |
+| hds-core::http_server | struct | RawRequest |
+| hds-core::http_server | enum | ReadError |
+| hds-core::ports | trait | Lemmatizer |
 | hds-core::queue | enum | QueueReject |
 | hds-core::queue | struct | HeavyQueue |
 | hds-core::queue | struct | QueueTicket |
@@ -1145,6 +1139,12 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-core::roots | struct | Root |
 | hds-core::service | struct | ServiceStatus |
 | hds-core::service | struct | ControlResult |
+| hds-diag::index | enum | Probe |
+| hds-diag::lib::lib | struct | Check |
+| hds-diag::transcribe | enum | DiarBackend |
+| hds-diag::transcribe | enum | NemotronCheck |
+| hds-diag::transcribe | struct | DiarSummary |
+| hds-diag::transcribe | struct | TranscribeSummary |
 | hds-diarize::lib::lib | enum | DiarizeError |
 | hds-diarize::merge | struct | AsrSpan |
 | hds-diarize::merge | struct | Block |
@@ -1171,13 +1171,6 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-index::autotranscribe | struct | FileMeta |
 | hds-index::chunker | struct | Segment |
 | hds-index::chunker | struct | Chunk |
-| hds-index::diag::index | enum | Probe |
-| hds-index::diag | struct | Check |
-| hds-index::diag::transcribe | enum | DiarBackend |
-| hds-index::diag::transcribe | enum | NemotronCheck |
-| hds-index::diag::transcribe | struct | DiarSummary |
-| hds-index::diag::transcribe | struct | TranscribeSummary |
-| hds-index::embed | struct | Embedder |
 | hds-index::heartbeat | struct | HeartbeatFile |
 | hds-index::heartbeat | enum | SessionState |
 | hds-index::lag | struct | ProjectLag |
@@ -1187,7 +1180,6 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-index::progress | struct | Event |
 | hds-index::progress | struct | Inner |
 | hds-index::sidecar | trait | Extractor |
-| hds-index::sidecar | trait | Lemmatizer |
 | hds-index::sidecar | struct | TokenLemmatizer |
 | hds-index::sidecar | struct | Sidecar |
 | hds-index::transcribe | struct | TranscribeConfig |
@@ -1246,12 +1238,12 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-llama::engine | struct | ClusterApi |
 | hds-llama::engine | struct | EngineCwd |
 | hds-llama::error | enum | EngineError |
-| hds-llama::facade | trait | Backend |
-| hds-llama::facade | struct | ServerConfig |
-| hds-llama::facade | enum | Thinking |
-| hds-llama::facade | struct | ChatRequest |
-| hds-llama::facade | enum | Route |
-| hds-llama::facade | struct | Usage |
+| hds-llama::facade::backend | trait | Backend |
+| hds-llama::facade::prompt | struct | ChatRequest |
+| hds-llama::facade::response | struct | Usage |
+| hds-llama::facade::route | enum | Route |
+| hds-llama::facade::server | struct | ServerConfig |
+| hds-llama::facade::thinking | enum | Thinking |
 | hds-llama::ffi | struct | InstanceInfoRaw |
 | hds-llama::ffi | struct | InferenceMetricsRaw |
 | hds-llama::ffi | struct | ClusterRaw |
@@ -1331,6 +1323,7 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 | hds-ui::lib::lib | struct | ReqHeaders |
 | hds-ui::middleware::auth | enum | GateScope |
 
+
 ### 3.2 Реэкспорты крейтов (`pub use`) — фактическая публичная поверхность
 
 Именно эти имена видят другие крейты (`use hds_core::…` и т. п.).
@@ -1387,11 +1380,25 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-anonymize] `pub use hds_core::labels::label_parts;`
 
+* [hds-app] `pub use labels::{labels_json, labels_merge_json, labels_unmerge_json};`
+
+* [hds-app] `pub use projects::{`
+
+* [hds-app] `pub use results::{`
+
+* [hds-app] `pub use settings::{`
+
+* [hds-app] `pub use ask::{AskError, AskState, UiAskUser};`
+
+* [hds-app] `pub use turn::{Item, Turn};`
+
+* [hds-app] `pub use hds_agent::factory::{anonymizer_factory, extractor_factory};`
+
 * [hds-app] `pub use hds_index::autotranscribe::{append_queue, job_for, AutoTranscribeConfig, FileMeta};`
 
-* [hds-app] `pub use hds_index::diag::{run_checks, Check};`
+* [hds-app] `pub use hds_core::embed::split_base;`
 
-* [hds-app] `pub use hds_index::embed::split_base;`
+* [hds-app] `pub use hds_diag::{run_checks, Check};`
 
 * [hds-app] `pub use hds_index::kinds::{kind_of, kind_of_path};`
 
@@ -1419,13 +1426,15 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-cli] `pub use hds_agent::projects::{DEFAULT_MODEL, DEFAULT_PROVIDER};`
 
+* [hds-cli] `pub use hds_app::agent_sync::*;`
+
 * [hds-cli] `pub use hds_core::service::{daemon_label, daemon_plist, parse_role, service_name, ROLES};`
 
 * [hds-cli] `pub use super::transcribe_check::{`
 
 * [hds-cli] `pub use hds_core::timefmt::{fmt_local_datetime, now_epoch};`
 
-* [hds-cli] `pub use hds_index::diag::{`
+* [hds-cli] `pub use hds_diag::{`
 
 * [hds-clip] `pub use config::ClipConfig;`
 
@@ -1434,6 +1443,8 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 * [hds-clip] `pub use text::TextEncoder;`
 
 * [hds-clip] `pub use vision::VisionEncoder;`
+
+* [hds-core] `pub use hds_platform::paths::STATE_DIR_NAME;`
 
 * [hds-core] `pub use desktop::DesktopConfig;`
 
@@ -1451,11 +1462,17 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-core] `pub use db::{connect, has_vec, vec_ok, DbError, FileRow, Stats};`
 
+* [hds-core] `pub use embed::{split_base, vector_blob, Embedder};`
+
 * [hds-core] `pub use error::{CoreError, Result};`
+
+* [hds-core] `pub use http_server::{drain_body, read_request, write_reply_with, RawRequest, ReadError};`
 
 * [hds-core] `pub use labels::{fts_token, is_label, label_parts, normalize_labels, split_labels, LABEL_PATTERN};`
 
 * [hds-core] `pub use net::{real_client_ip, request_scheme, trusted_proxy};`
+
+* [hds-core] `pub use ports::Lemmatizer;`
 
 * [hds-core] `pub use queue::{HeavyQueue, QueueConfig, QueuePolicy, QueueReject, QueueStats, QueueTicket};`
 
@@ -1464,6 +1481,16 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 * [hds-core] `pub use timefmt::{civil_from_epoch, fmt_local_datetime, now_epoch, stamp_local};`
 
 * [hds-core] `pub use tools::{find_ffmpeg, which};`
+
+* [hds-diag] `pub use hds_core::tools::which;`
+
+* [hds-diag] `pub use agent::{check_agent, check_agent_for};`
+
+* [hds-diag] `pub use gpu::check_gpu_observability;`
+
+* [hds-diag] `pub use index::{`
+
+* [hds-diag] `pub use transcribe::{`
 
 * [hds-diarize] `pub use decode::decode_to_wav;`
 
@@ -1481,21 +1508,9 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-extract] `pub use worker::{discover_python, discover_python_with, Worker, WorkerConfig};`
 
-* [hds-index] `pub use hds_core::tools::which;`
-
-* [hds-index] `pub use agent::{check_agent, check_agent_for};`
-
-* [hds-index] `pub use gpu::check_gpu_observability;`
-
-* [hds-index] `pub use index::{`
-
-* [hds-index] `pub use transcribe::{`
-
 * [hds-index] `pub use autotranscribe::{`
 
 * [hds-index] `pub use chunker::{make_chunks, Chunk, Segment, DEFAULT_OVERLAP, DEFAULT_SIZE};`
-
-* [hds-index] `pub use embed::{vector_blob, Embedder};`
 
 * [hds-index] `pub use hash::{content_hash, hash_of_parts, HASH_WINDOW};`
 
@@ -1517,6 +1532,8 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-index] `pub use watch::{run_watch, WatchEvent, WatchLock, WatchState};`
 
+* [hds-index] `pub use hds_core::ports::Lemmatizer;`
+
 * [hds-llama] `pub use chat::Mode;`
 
 * [hds-llama] `pub use gpu::{AccelFacts, GpuConfig, GpuDeviceAssignment, GpuPolicy, GpuPreset};`
@@ -1524,6 +1541,18 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 * [hds-llama] `pub use roles::{parse_extra_args, parse_kv_type, ExtraArgs, RoleConfig};`
 
 * [hds-llama] `pub use whisper::TRANSCRIBE_ROLE;`
+
+* [hds-llama] `pub use backend::Backend;`
+
+* [hds-llama] `pub use prompt::{`
+
+* [hds-llama] `pub use response::{`
+
+* [hds-llama] `pub use route::{default_port, route, Route, PORTS};`
+
+* [hds-llama] `pub use server::{handle, serve, ServerConfig};`
+
+* [hds-llama] `pub use thinking::{reasoning_flags, split_reasoning, strip_think, thinking_for, Thinking};`
 
 * [hds-llama] `pub use roles::{`
 
@@ -1571,6 +1600,8 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-llama] `pub use whisper::{parse_srt, Transcript, Whisper, WhisperSegment};`
 
+* [hds-mcp] `pub use hds_core::access::project_filter;`
+
 * [hds-mcp] `pub use agent::{AgentSecrets, AgentToken};`
 
 * [hds-mcp] `pub use auth::{resolve_bearer, AuthEnv};`
@@ -1580,6 +1611,10 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 * [hds-mcp] `pub use scope::Scope;`
 
 * [hds-mcp] `pub use server::{handle, handle_line, handle_scoped, run_stdio, AGENT_INSTRUCTIONS};`
+
+* [hds-platform] `pub use paths::{system_state_dir, STATE_DIR_NAME};`
+
+* [hds-platform] `pub use process::{pid_alive, terminate};`
 
 * [hds-search] `pub use fts::{find_tokens, fts_query, fts_search_ids, fts_tokens, lemmatize_token};`
 
@@ -1601,65 +1636,26 @@ BOM-less `.ps1` как ANSI, кириллица в скрипте ломает �
 
 * [hds-ui] `pub use hds_app::config_edit::*;`
 
+* [hds-ui] `pub use llm_host::{llm_host_restart, llm_job_json};`
+
+* [hds-ui] `pub use chat_model::{chat_model_json, chat_model_set_json};`
+
+* [hds-ui] `pub use daemons::{cline_sync_json, mcp_http_action, mcp_http_status, watch_json, watch_status};`
+
+* [hds-ui] `pub use services::{`
+
+* [hds-ui] `pub use access::access_token_new;`
+
+* [hds-ui] `pub use router::{route, route_full, route_with_access};`
+
+* [hds-ui] `pub use server::{run_http, run_http_listener};`
+
 * [hds-ui] `pub use hds_app::agent_service::ServiceReply as Reply;`
 
 * [hds-ui] `pub use hds_app::{app_context, config_fingerprint, search_service};`
 
 * [hds-ui] `pub use hds_app::transcribe_service::*;`
 
-#### `index.db` — база поиска (`crates/hds-core/src/db.rs`, константа `SCHEMA`)
-
-```sql
-CREATE TABLE files(
-  id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, ext TEXT, kind TEXT,
-  size INTEGER, mtime REAL, content_hash TEXT, status TEXT DEFAULT 'new',
-  error TEXT, chunk_count INTEGER DEFAULT 0, indexed_at REAL, project TEXT);
-CREATE INDEX idx_files_kind / idx_files_hash / idx_files_status / idx_files_project;
-
-CREATE TABLE chunks(
-  id INTEGER PRIMARY KEY,
-  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-  ord INTEGER, page INTEGER, t_start REAL, t_end REAL, text TEXT NOT NULL);
-CREATE INDEX idx_chunks_file ON chunks(file_id);
-
-CREATE VIRTUAL TABLE chunks_fts USING fts5(text);
-CREATE VIRTUAL TABLE chunks_vec USING vec0(embedding float[{dim}]);   -- dim = embedding.dim (bge-m3 = 1024)
-CREATE VIRTUAL TABLE images_vec USING vec0(embedding float[512]);      -- CLIP_DIM
-CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
-```
-
-#### `data/anonymize.db` — база меток v2 (`sidecar/hds_anonymize/vault.py`, TR-1.2)
-
-```sql
-meta(key PK, value NOT NULL)                       -- schema_version=2, rev
--- уровень 0: сущности (исходные значения живут только здесь)
-entities(id PK AUTOINCREMENT, type, n, norm_key, ts,
-         UNIQUE(type,n), UNIQUE(type,norm_key))
-forms(id PK AUTOINCREMENT, entity_id -> entities(id), value, gram NULL,
-      origin CHECK IN ('seen','derived'), UNIQUE(entity_id,value))
-global_counters(type PK, last DEFAULT 0)
--- уровень 1: метки проектов, связанные с глобальными
-projects(id TEXT PK, ts)
-labels(project_id, entity_id -> entities(id), type, n, ts,
-       PRIMARY KEY(project_id,entity_id), UNIQUE(project_id,type,n))
-counters(project_id, type, last, PRIMARY KEY(project_id,type))
-aliases(project_id NULL, type, n, entity_id)       -- след «Объединить метки»
-merge_log(id PK AUTOINCREMENT, project_id, ts, keep_type, keep_n, keep_entity,
-          dropped, forms_before)                   -- журнал склеек («Разъединить»)
-keep_terms(value TEXT PRIMARY KEY)                 -- «не анонимизировать» (D19)
-```
-
-#### `data/agent/registry/<P>.db` — реестр артефактов (`crates/hds-agent/src/registry_db.rs`, `SCHEMA_VERSION = 1`)
-
-```sql
-CREATE TABLE artifacts(
-  id INTEGER PRIMARY KEY, orig_rel TEXT NOT NULL UNIQUE, anon_rel TEXT NOT NULL,
-  kind TEXT NOT NULL,                 -- image | text_image | agent_new | attachment | unknown
-  orig_sha256 TEXT, anon_sha256_issued TEXT, anon_sha256_seen TEXT,
-  status TEXT NOT NULL,               -- synced | pending_accept | orphan | error | too_big | unsupported
-  ts REAL NOT NULL);
-CREATE INDEX artifacts_anon / artifacts_status;
-```
 
 ### 3.4 API-контракты
 
@@ -1733,7 +1729,7 @@ user | token | login | service {run|install|uninstall|start|stop|status|root} | 
 ## 4. Граф зависимостей
 
 Три уровня: (а) крейты по `Cargo.toml` (§4.1); (б) модули по `use crate::` / `use super::` —
-**277** пар «модуль → модуль» (§4.2); (в) кандидаты в God Objects по метрике
+**274** пары «модуль → модуль» (§4.2); (в) кандидаты в God Objects по метрике
 `LOC/100 + pub + 3·fan-in + 2·fan-out` (§4.3). Модульных циклов нет; детект циклов в
 генераторе пока не реализован — факт про бывший цикл `hds-mcp` см. §5.1.
 
@@ -1766,14 +1762,14 @@ user | token | login | service {run|install|uninstall|start|stop|status|root} | 
 | hds-mcp | hds-app, hds-core, hds-search |
 | hds-ort | - |
 | hds-platform | - |
-| hds-search | hds-clip, hds-core (+ `hds-index` — только `[dev-dependencies]`, V2-13) |
+| hds-search | hds-clip, hds-core, hds-index |
 | hds-transcribe | hds-core, hds-extract |
 | hds-ui | hds-agent, hds-anonymize, hds-app, hds-core, hds-llama, hds-platform, hds-search |
-| tools/parity/spikes | — (отдельный крейт, `exclude` в корневом `Cargo.toml`) |
+| parity | - |
 
 ### 4.2 Module edges (use crate::... / use super::...)
 
-An edge = one module uses another. Unique edges: 277.
+An edge = one module uses another. Unique edges: 274.
 
 | Module (from) | Uses (to) |
 |---|---|
@@ -1840,11 +1836,11 @@ An edge = one module uses another. Unique edges: 277.
 | hds-extract::worker | hds-extract::protocol |
 | hds-index::autotranscribe | hds-index::kinds, hds-index::transcribe, hds-index::watch |
 | hds-index::lag | hds-index::hash, hds-index::heartbeat, hds-index::kinds, hds-index::pipeline, hds-index::walk |
-| hds-index::pipeline | hds-index::chunker, hds-index::embed, hds-index::hash, hds-index::heartbeat, hds-index::kinds, hds-index::progress, hds-index::sidecar, hds-index::walk |
+| hds-index::pipeline | hds-index::chunker, hds-index::hash, hds-index::heartbeat, hds-index::kinds, hds-index::progress, hds-index::sidecar, hds-index::walk |
 | hds-index::sidecar | hds-index::chunker |
-| hds-index::transcribe | hds-index::chunker, hds-index::embed, hds-index::kinds, hds-index::sidecar |
+| hds-index::transcribe | hds-index::chunker, hds-index::kinds, hds-index::sidecar |
 | hds-index::walk | hds-index::kinds |
-| hds-index::watch | hds-index::embed, hds-index::pipeline, hds-index::sidecar |
+| hds-index::watch | hds-index::pipeline, hds-index::sidecar |
 | hds-llama::asr_filter | hds-llama::whisper |
 | hds-llama::bridge_audio | hds-llama::engine_dir, hds-llama::error |
 | hds-llama::budget | hds-llama::gguf |
@@ -1900,9 +1896,9 @@ An edge = one module uses another. Unique edges: 277.
 | hds-index::autotranscribe (`crates\hds-index\src\autotranscribe.rs`) | 1575 | 46 | 0 | 3 |
 | hds-llama::error (`crates\hds-llama\src\error.rs`) | 65 | 2 | 21 | 0 |
 | hds-app::agent_session (`crates\hds-app\src\agent_session\mod.rs`) | 1491 | 37 | 4 | 0 |
-| hds-index::transcribe (`crates\hds-index\src\transcribe.rs`) | 1484 | 37 | 1 | 4 |
+| hds-index::transcribe (`crates\hds-index\src\transcribe.rs`) | 1484 | 37 | 1 | 3 |
 | hds-anonymize::client (`crates\hds-anonymize\src\client.rs`) | 723 | 45 | 0 | 4 |
-| hds-index::pipeline (`crates\hds-index\src\pipeline.rs`) | 966 | 28 | 2 | 8 |
+| hds-index::pipeline (`crates\hds-index\src\pipeline.rs`) | 966 | 28 | 2 | 7 |
 | hds-agent::gateway (`crates\hds-agent\src\gateway.rs`) | 1112 | 31 | 1 | 6 |
 | hds-llama::resident (`crates\hds-llama\src\resident.rs`) | 397 | 34 | 5 | 1 |
 | hds-llama::ffi (`crates\hds-llama\src\ffi.rs`) | 230 | 32 | 6 | 0 |
@@ -1917,6 +1913,7 @@ An edge = one module uses another. Unique edges: 277.
 | hds-agent::secrets (`crates\hds-agent\src\secrets.rs`) | 833 | 27 | 3 | 0 |
 
 Score = LOC/100 + pub + 3*fan-in + 2*fan-out.
+
 
 ## 5. Выводы: цикл, God Objects, что с этим делать
 
@@ -1948,7 +1945,8 @@ Score = LOC/100 + pub + 3*fan-in + 2*fan-out.
 * Единственное ребро `hds-agent → hds-extract` — переиспользование транспорта sidecar'а, а не копипаста.
 * Вторых реализаций нет: у извлечения, анонимизации, транскрибации и агента ровно по одному клиенту
   (`hds-extract`, `hds-anonymize`, `hds-transcribe`, `hds-agent`).
-* `pub`-поверхность крейтов задана через `pub use` (165 реэкспортов) — модули можно двигать без ломки API.
+* `pub`-поверхность крейтов задана через `pub use` (163 реэкспорта) — модули можно двигать без ломки API.
+
 
 
 
