@@ -42,6 +42,7 @@
 |---|---|---|
 | **B-13** (`hds-index`: убрать реэкспорт `hds_core::embed`) | **выполнимо; объём шире текста бэклога** | `crates/hds-index/src/embed.rs` — 5 строк (одна `pub use hds_core::embed::*;`), `lib.rs:17` (`pub mod embed;`) и `lib.rs:36` (`pub use embed::{vector_blob, Embedder};`). Потребителей **тринадцать**, а не пять (§2 п. 1): 5 тестов `hds-index`, 2 теста `hds-search`, 3 места прод-кода (`hds-app`, `hds-cli` ×2) и 3 внутренних `crate::embed::` (`pipeline.rs:28`, `transcribe.rs:34`, `watch.rs:32`) + doc-строка `transcribe.rs:11`. `hds-core` — обычная зависимость `hds-index`, `hds-app`, `hds-cli`, `hds-search`, поэтому новые импорты компилируются без правок `Cargo.toml` |
 | **B-14** (две устаревшие doc-ссылки) | **выполнимо, ровно 2 строки** | `crates/hds-core/src/config/schema.rs:172` — единственное вхождение `hds_index` во всём `crates/hds-core` (`git grep` → 1 строка); `hds_core::embed::DEFAULT_BATCH` существует (`crates/hds-core/src/embed.rs:23`). `crates/hds-diag/src/transcribe.rs:210` — единственное вхождение `hds_llama` в `hds-diag` (`git grep` → 1 строка) |
+| **B-15** (пути в замороженных документах) | **выполнимо; объём больше оценки «≈34 строки»** | Разрешено владельцем 08.12.2026. Файлы: `STATUS.md` + `RELEASE_NOTES_0.25/0.26/0.27` + `PLAN_M1…M9` + `PLAN_SERVER_MULTIUSER` + `PLAN_DIARIZATION_NEMOTRON{,_FIXES}` + `PLAN_TRANSCRIBE_SERVICE` — **17 файлов, 80 строк** (dry-run; часть имён повторяется, часть в таблицах). Правило: замена имён из `docs/archive/` с границами слова, существующие пути не трогать; после правки 0 «голых» имён и 0 несуществующих `docs/archive/…` |
 | **B-16** (имена архивных документов в комментариях) | **выполнимо; в бэклоге счёт неточен** | 18 упоминаний: **14** `*.rs` + 3 `Cargo.toml` + 1 `.ps1` (бэклог говорит «12 `*.rs`», §2 п. 5). Все имена существуют в `docs/archive/` (сверено программно по списку `Get-ChildItem docs\archive`), все — комментарии, функциональных ссылок нет (`include_str!`/`env!` на `*.md` — 0) |
 | **B-17** (счётчики и группировка архива) | **выполнимо; причина обеих цифр установлена** | Генератор прогнан фактически на `880f5af8`: `files found: 951`, `rust=335 py=135 scripts=55 docs=207`; хвост `tree.md` — `.py: 135, scripts: 55`; строки `^docs/archive/` в таблице нет. `git ls-files` + `GetExtension`: `.py` **127**, `.ts` 8, `.ps1` 50, `.cmd` 5, `.sh` 7, `.command` 6, `.md` 207 (§2 п. 8–9) |
 
@@ -123,6 +124,7 @@
 ```text
 refactor(hds-index):     B-13 — Embedder/vector_blob из hds_core, embed.rs удалён
 docs(hds-core,hds-diag): B-14 — устаревшие doc-ссылки после V2-12/V2-14
+docs(repo):              B-15 — пути docs/archive/ в замороженных документах (80 строк)
 docs(repo):              B-16 — пути docs/archive/ в комментариях кода (18)
 chore(tools):            B-17 — генератор карты: счётчики по расширениям и группировка docs/archive
 ```
@@ -256,6 +258,44 @@ python tools/docs/check_readme.py
 
 ---
 
+
+### B-15. Пути `docs/archive/` в замороженных документах (одобрено владельцем 08.12.2026)
+
+**Файлы (17):** `STATUS.md`, `RELEASE_NOTES_0.25.0.md`, `RELEASE_NOTES_0.26.0.md`,
+`RELEASE_NOTES_0.27.0.md`, `PLAN_M1_ACCESS_PROJECTS.md`, `PLAN_M2_SERVER_PROFILE.md`,
+`PLAN_M3_NETWORK_PERIMETER.md`, `PLAN_M4_CONCURRENCY_SLA.md`, `PLAN_M5_EXTERNAL_CHAT.md`,
+`PLAN_M6_GPU_MULTIVENDOR.md`, `PLAN_M7_UI_CONTROL.md`, `PLAN_M8_INSTALL_PACKAGES.md`,
+`PLAN_M9_CLIENT_PACKAGE.md`, `PLAN_SERVER_MULTIUSER.md`, `PLAN_DIARIZATION_NEMOTRON.md`,
+`PLAN_DIARIZATION_NEMOTRON_FIXES.md`, `PLAN_TRANSCRIBE_SERVICE.md`; плюс `BACKLOG.md`.
+
+**Правило (только пути, содержание не менять).** Для каждой строки каждого файла — имена из
+`docs/archive/` (исключая `README.md` — индекс архива) заменяются на `docs/archive/<имя>` при
+условиях:
+- перед именем **нет** `/`, `\`, `.`, букв/цифр/`_` (не часть более длинного имени или пути);
+- после имени **нет** `_`, букв/цифр, `-` (не `…_2.md`-вариант при более коротком совпадении;
+  обработка — от длинных имён к коротким).
+
+Живые пути (`README.md`, `README_SERVER_MULTIUSER.md`, `STATUS.md`, `PLAN_*.md`, `RELEASING.md`,
+`NOTICE.md`, `tools/parity/…`, `engine-patch/…`, `sidecar\…`) **не трогать** — их имён нет в архиве
+или они уже префиксованы. BOM и переводы строк файлов сохранять; blob остаётся LF (как в истории).
+
+**Исполнение** — скрипт `%TEMP%\b15_fix.py` (dry-run → ревью diff → `--apply`); тексты правок
+сверяются в `git diff` перед коммитом.
+
+**Приёмка шага.**
+
+```powershell
+python %TEMP%\b15_fix.py                      # повторный dry-run: total candidates: 0
+git diff --stat                               # ровно 17 файлов, только +docs/archive/ префиксы
+# все docs/archive/... в этих файлах существуют (скрипт-проверка) -> missing=0
+python tools/docs/check_readme.py             # [ok] (замороженные файлы вне TARGET_GLOBS)
+git --no-pager diff -U0 -- STATUS.md          # визуально: только пути, содержание без изменений
+```
+
+плюс общий блок §5.1 (для `.md`-шага достаточно `check_readme` + пустого диффа кода; `cargo` —
+кэш).
+
+---
 
 ### B-16. Пути `docs/archive/` в комментариях кода (18 упоминаний)
 
@@ -464,10 +504,9 @@ G2 не меняет состав `Cargo.toml`, фичи и установщик
 
 ## 8. Вопросы владельцу
 
-1. **B-15** (ссылки на `docs/archive/` в `STATUS.md` — 13 имён, `RELEASE_NOTES_0.25.0/0.26.0/0.27.0` —
-   4, `PLAN_M1…M9`, `PLAN_SERVER_MULTIUSER`, `PLAN_DIARIZATION_NEMOTRON*`, `PLAN_TRANSCRIBE_SERVICE` —
-   17): **разрешаете точечную правку путей** `X.md` → `docs/archive/X.md` без изменения содержания
-   (≈34 строки)? Без явного разрешения пункт остаётся открытым.
+1. **B-15** — **решено (08.12.2026): точечные правки путей разрешены**, выполнены в шаге B-15
+   (17 файлов, 80 строк, только пути). Остаток — прочие `PLAN_*.md` вне списка фазы G
+   (`PLAN_PYTHON_SIDECAR_TRANSCRIBE.md`, `PLAN_AGENT_PRIVACY_ZONE.md` и др.) — предложен как **B-18**.
 2. **`PROJECT_MAP.md` после G2** — перегенерировать отдельным docs-коммитом (`docs(map): PROJECT_MAP
    после G2`)? Иначе после B-13 в §2 остаётся строка про удалённый `crates/hds-index/src/embed.rs`,
    а после B-17 карта не содержит новых счётчиков. Это пятый коммит сверх четырёх шагов.
@@ -486,6 +525,7 @@ G2 не меняет состав `Cargo.toml`, фичи и установщик
 |---|---|---|---|
 | B-13 | `230aa5f1` | Отклонений от §4 нет; подтвердилось расширение объёма: потребителей **13**, а не 5 (внутренние `crate::embed` в `pipeline.rs`, `transcribe.rs` + doc-строка, `watch.rs`; 5 тестов `hds-index`; 2 теста `hds-search`; `hds-app/src/context.rs`, `hds-cli/src/support.rs`, `hds-cli/src/cmd/clip_index.rs`). Импорты разложены сразу в алфавитном порядке, поэтому `cargo fmt --all` ничего не переставил (`git diff --stat` — ровно ожидаемые строки). `Cargo.toml` не трогались. `backlog` — блок «Статус: сделано» с уточнением про 13 потребителей и остатком про `PROJECT_MAP.md` | `git grep 'hds_index::embed' -- crates` → осталась одна строка `hds-core/src/config/schema.rs:172` (это B-14, следующий шаг), в коде — 0; `git grep 'pub use embed' -- crates/hds-index` → пусто; `git grep 'crate::embed' -- crates/hds-index` → пусто; `Test-Path crates/hds-index/src/embed.rs` → False; `cargo fmt --all -- --check` → exit 0; `cargo clippy --workspace --all-targets -- -D warnings` → `Finished` 4,36 с, 0 замечаний; `cargo check --workspace --all-targets` → `Finished`; `cargo test -p hds-index -p hds-search -p hds-app -p hds-cli` → 44 набора, **285 passed / 0 failed**; `cargo check -p hds-cli --no-default-features --features server,anonymize` → `Finished` 2,05 с и `cargo check -p hds-cli` → `Finished` 2,01 с; `cargo test -p hds-ui --no-default-features --features server --test server_routes` → **1 passed / 0 failed**; `python tools/docs/check_readme.py` → `[ok]`, 372 файла (было 373 — минус `embed.rs`), 36 глав |
 | B-14 | `—` | Отклонений от §4 нет: ровно 2 строки. `schema.rs:172` — путь на `hds_core::embed::DEFAULT_BATCH` (константа существует, `crates/hds-core/src/embed.rs:23`); `diag/transcribe.rs:210` — убран путь крейта, смысл сохранён. В бэклог записан блок «Статус: сделано» | `git grep 'hds_index' -- crates/hds-core` → пусто; `git grep 'hds_llama' -- crates/hds-diag` → пусто; `cargo fmt --all -- --check` → exit 0; `cargo clippy --workspace --all-targets -- -D warnings` → `Finished` 32,10 с, 0 замечаний; `cargo check --workspace --all-targets` → `Finished` 10,53 с; `cargo test -p hds-core -p hds-diag` → **158 passed / 0 failed**; оба профиля `hds-cli` → `Finished` 1,96/1,95 с; `server_routes` → **1 passed / 0 failed**; `check_readme.py` → `[ok]` 372 файла |
+| B-15 | `—` | Объём оказался **80 строк в 17 файлах** (не «≈34»): часть имён повторяется, часть ссылок в таблицах; оценка фазы G занижена — зафиксировано в бэклоге. Правило с границами слова сработало точно: повторный dry-run — **0** кандидатов, все `docs/archive/…` существуют (`missing=0`). BOM/переводы строк сохранены (blob LF, как в истории; предупреждение git про CRLF — штатное при `core.autocrlf=true`, дифф ровно 80 вставок/удалений). Остаток — `PLAN_PYTHON_SIDECAR_TRANSCRIBE.md`, `PLAN_AGENT_PRIVACY_ZONE.md` и др. вне списка фазы G → предложен как **B-18** | `python %TEMP%\b15_fix.py` (dry-run) → `total candidates: 0`; `git diff --stat` → **17 файлов, 80 insertions / 80 deletions**; проверка существования всех `docs/archive/…` → `missing=0`; `python tools/docs/check_readme.py` → `[ok]` 372 файла; `cargo`-проверки — кэш (`.md` код не трогают) |
 | B-16 | — | — | — |
 | B-17 | — | — | — |
 

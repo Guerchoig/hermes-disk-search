@@ -1,9 +1,9 @@
 # PLAN_M8_INSTALL_PACKAGES.md — детальный план M8 «Пакеты установки: сервер (Э8/W6) и клиент (Э9/W7)»
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §2 (**W6/W7**), §3 (состав пакетов), §5 (**Э8/Э9**), §9.
-> Структура — по образцу `PLAN_M7_UI_CONTROL.md`; код-ревью предыдущего этапа — `M7_CODE_REVIEW.md`.
+> Структура — по образцу `PLAN_M7_UI_CONTROL.md`; код-ревью предыдущего этапа — `docs/archive/M7_CODE_REVIEW.md`.
 >
-> **Основание:** M1–M7 закрыты; **M7 прошёл код-ревью** (`M7_CODE_REVIEW.md`, коммит `345a0df`,
+> **Основание:** M1–M7 закрыты; **M7 прошёл код-ревью** (`docs/archive/M7_CODE_REVIEW.md`, коммит `345a0df`,
 > принят; хвост «ui-restart на живом SCM» + находки M7-1…M7-4). По дорожной карте §5 после
 > **Э7** (M7) идут **Э8** «Серверный пакет установки Win/Apple Silicon» (W6, 5–8 дн) и
 > **Э9** «Клиентский пакет Win/macOS, Cline+Hermes» (W7, 3–5 дн).
@@ -199,7 +199,7 @@ Win/macOS — `hds` + мастер «адрес сервера + токен» �
 - [x] `README_SERVER_MULTIUSER.md` §8d «Установка серверного пакета (M8)» (+ ссылка из §6),
       `README.md` (раздел «Установка серверного пакета (M8)»), `STATUS.md` (блок M8),
       `PLAN_SERVER_MULTIUSER.md` §9 — статус-блок M8 (решения §5 не менялись).
-- [x] Промт для следующего этапа — `M8_HANDOFF_PROMPT_3.md` (Э9/T3, клиентский пакет);
+- [x] Промт для следующего этапа — `docs/archive/M8_HANDOFF_PROMPT_3.md` (Э9/T3, клиентский пакет);
       `M8_HANDOFF_PROMPT*.md` помечены закрытыми по состоянию Э8.
 
 ## 5. Приёмка
@@ -250,7 +250,7 @@ Win/macOS — `hds` + мастер «адрес сервера + токен» �
 
 ## 8. Ссылки
 - `PLAN_SERVER_MULTIUSER.md` — §2 **W6/W7**, §3 (состав), §5 **Э8/Э9**, §6 (риски), §9 (статусы).
-- `M7_CODE_REVIEW.md` — ревью предыдущего этапа (находки M7-1…M7-4 → T0).
+- `docs/archive/M7_CODE_REVIEW.md` — ревью предыдущего этапа (находки M7-1…M7-4 → T0).
 - `PLAN_M2_SERVER_PROFILE.md` §4 (службы/`install_server.*`), `PLAN_M3_NETWORK_PERIMETER.md`
   (прокси/аудит), `PLAN_M7_UI_CONTROL.md` (`/api/services`, токены).
 - Код: `crates/hds-cli/src/cmd/{cline_sync,service,auth}.rs`, `crates/hds-core/src/{cline,service}.rs`,

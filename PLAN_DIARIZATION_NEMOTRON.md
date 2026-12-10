@@ -1,6 +1,6 @@
 # PLAN_DIARIZATION_NEMOTRON.md — диаризация Nemotron-3 (Sortformer v3) вместо sortformer
 
-> Продолжает `DIARIZATION_NEMOTRON_HANDOFF.md` (решения владельца 20.10.2026) и спайк
+> Продолжает `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md` (решения владельца 20.10.2026) и спайк
 > `tools/parity/out/diar_spike/REPORT.md` (числа, §11 — галлюцинации whisper). Дополняет
 > `PLAN_AUTO_TRANSCRIBE.md` §5 (диаризация, формат `.md`, sidecar) и `PLAN_SERVER_MULTIUSER.md`
 > (роль `transcribe`); контракты `PLAN_AUTO_TRANSCRIBE.md` §5 и формат вывода **не меняются**.
@@ -32,7 +32,7 @@
 | Формат вывода зафиксирован: `### SPEAKER_NN [HH:MM:SS - HH:MM:SS]`, литерал `UNASSIGNED`, sidecar `<stem>.speakers.json`, `.orig.md`, служебные файлы в `auto_transcribe.state_dir` | `PLAN_AUTO_TRANSCRIBE.md` §5.3, `crates/hds-ui/src/transcribe.rs`, `tools/parity/T0_1_DIARIZATION_FORMAT.md` |
 | Модель sortformer ставит `installers/fetch_diarization_model.ps1` (471 107 712 байт, проверка только по размеру) в `%APPDATA%\OpenResearchTools\models\openresearchtools__diar_streaming_sortformer_4spk-v2.1-gguf` | `installers/fetch_diarization_model.ps1` |
 | API `parakeet-rs`, проверенный спайком: `ort::init().build()` → `ExecutionConfig::new().with_environment(env).with_execution_provider(Cpu|DirectML)` → `Sortformer::with_config(model, Some(exec), DiarizationConfig::custom(0.5, 0.5))` → `diarize(samples_f32, rate, channels)` → сегменты `{speaker_id, start, end}` **в сэмплах** | `tools/parity/out/diar_spike/crate/src/main.rs` |
-| Модель Nemotron-3: `altunenes/parakeet-rs` → `nemotron-3-diarization/nemotron3_diar_v3.onnx`, size **400 506 656**, sha256 **`915e4fa23b0192ed9fadeb1cdd26847df986d50c92012d177be28d0343bbe03a`**, веса — OpenMDW 1.1 | `DIARIZATION_NEMOTRON_HANDOFF.md` (Конфиг, W6) |
+| Модель Nemotron-3: `altunenes/parakeet-rs` → `nemotron-3-diarization/nemotron3_diar_v3.onnx`, size **400 506 656**, sha256 **`915e4fa23b0192ed9fadeb1cdd26847df986d50c92012d177be28d0343bbe03a`**, веса — OpenMDW 1.1 | `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md` (Конфиг, W6) |
 
 **Числа спайка (воспроизведены на `D:\diar-spike-data\*.wav`, см. `REPORT.md` §3–§7):**
 
@@ -628,7 +628,7 @@ LICENSE-атрибуция на месте; в пакете `DirectML.dll` и н
       всё готово (`__version__ = 0.21.0`, заметки, приёмка зелёная, ограничение по RAM снято).
       Команды: `git push origin server-multiuser`, затем `git tag v0.21.0 && git push origin v0.21.0`
       (или `gh workflow run release.yml --ref server-multiuser -f version=v0.21.0`).
-- [x] Обновлён статус в этом файле (W0–W9 отмечены, числа записаны); `DIARIZATION_NEMOTRON_HANDOFF.md`
+- [x] Обновлён статус в этом файле (W0–W9 отмечены, числа записаны); `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md`
       (исходный спайк) остаётся историей, актуальный план — этот файл.
 
 
@@ -704,7 +704,7 @@ cargo test --workspace
 
 ## 8. Ссылки
 
-- `DIARIZATION_NEMOTRON_HANDOFF.md` — промт, решения, треки, sha256 модели, грабли.
+- `docs/archive/DIARIZATION_NEMOTRON_HANDOFF.md` — промт, решения, треки, sha256 модели, грабли.
 - `tools/parity/out/diar_spike/REPORT.md` — спайк: числа, §11 (галлюцинации whisper), §11.3 (эталон).
 - `tools/parity/out/diar_spike/{flatten,eval_diar,diag_ref,speaker_stats,compare_pcm}.py`,
   `crate/src/main.rs` (API `parakeet-rs`), `out/*.json` (эталонные прогоны).

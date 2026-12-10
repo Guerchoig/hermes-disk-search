@@ -7,7 +7,7 @@
 > индексации и не нужна там.
 > **Статус:** запланирован 14.10.2026. Ветка — **`server-multiuser`**, HEAD `a2a7b0e` (tag
 > `v0.19.0`). **Объём и решения согласованы владельцем 14.10.2026** (см. §8). Промт для старта —
-> `TRANSCRIBE_SERVICE_HANDOFF_PROMPT.md`.
+> `docs/archive/TRANSCRIBE_SERVICE_HANDOFF_PROMPT.md`.
 >
 > **Прогресс 14.10.2026 (второй заход):** выполнены **все пункты R0–R5** — хвосты первого захода
 > (R2.5, R3.8, R3.9), весь R4 (пользовательский UI: логин, два гейта, кабинет `/ui/user/`,
@@ -319,4 +319,4 @@
   `crates/hds-index/src/{pipeline.rs,diag.rs,autotranscribe.rs,transcribe.rs}`,
   `crates/hds-ui/src/{lib.rs,page.rs,transcribe.rs,config_edit.rs}`,
   `crates/hds-llama/src/{host.rs,engine_dir.rs}`, `installers/*.ps1`.
-- Промт для старта — `TRANSCRIBE_SERVICE_HANDOFF_PROMPT.md`. Артефакты — `tools/parity/out/` (гитигнор).
+- Промт для старта — `docs/archive/TRANSCRIBE_SERVICE_HANDOFF_PROMPT.md`. Артефакты — `tools/parity/out/` (гитигнор).

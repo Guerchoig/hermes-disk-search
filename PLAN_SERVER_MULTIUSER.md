@@ -531,7 +531,7 @@ hds.example.com {
 >
 > **Статус M5 — «Хвосты M4 + внешняя чат-модель remote» (T0-хвосты ревью M4 +
 > Э6/W9) выполнен (10.10.2026, детали и коммиты — `PLAN_M5_EXTERNAL_CHAT.md` §8a,
-> закрытие находок — `M4_CODE_REVIEW.md` §8):** **F1 (SLA)** — root-cause:
+> закрытие находок — `docs/archive/M4_CODE_REVIEW.md` §8):** **F1 (SLA)** — root-cause:
 > on-demand перезагрузка `embedding` при тесной VRAM упиралась в рост fit-шага
 > движка `llama_params_fit_impl` (~299 с к 4-й загрузке в процессе); фикс —
 > server-профиль: embedding/rerank `retention: keep` по умолчанию (явный
@@ -553,7 +553,7 @@ hds.example.com {
 > Тесты: 87 наборов, 0 failed; fmt/clippy `-D warnings` чисты. Десктоп-профиль
 > не изменён. Осталось из Э6: анонимизация (W9) — без неё `remote` допустим
 > только для доверенных API; хвост — рост fit-шага движка (кандидат
-> `engine-patch` P5). Код-ревью M5 (10.10.2026, `M5_CODE_REVIEW.md`) — принято
+> `engine-patch` P5). Код-ревью M5 (10.10.2026, `docs/archive/M5_CODE_REVIEW.md`) — принято
 > без условий; замечания M5-1…M5-3 некритичные.
 >
 > **Статус M6 — «GPU: per-role раскладка, несколько карт и вендоров» (Э5/W4)
@@ -629,7 +629,7 @@ hds.example.com {
   «логин/пароль → авто-токен → поиск только по своим проектам».
 
 > **Детализация M1 — `PLAN_M1_ACCESS_PROJECTS.md`** (треки T1–T6, контракты, приёмка).
-> **Промт для нового чата — `M1_HANDOFF_PROMPT.md`.**
+> **Промт для нового чата — `docs/archive/M1_HANDOFF_PROMPT.md`.**
 
 **Объём M1 (единый вертикальный срез):**
 1. `data/access.yaml`: пользователи (login/password_hash/projects/admin) + авто-токены.

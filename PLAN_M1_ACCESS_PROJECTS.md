@@ -1,7 +1,7 @@
 # PLAN_M1_ACCESS_PROJECTS.md — детальный план M1 («Фундамент доступа»)
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §9 (milestone M1) и §2 W2/W5. Структура — по
-> образцу `PLAN_W2_LLM_HOST.md`. Промт для нового чата — `M1_HANDOFF_PROMPT.md`.
+> образцу `PLAN_W2_LLM_HOST.md`. Промт для нового чата — `docs/archive/M1_HANDOFF_PROMPT.md`.
 >
 > **Статус:** **исполнено 07.10.2026** — T1–T5 реализованы и закоммичены
 > (`b848929` access → `2ee8ecb` index/roots → `9f604f5` search → `ad09442` mcp →
@@ -219,5 +219,5 @@ tokens:                                # авто-выданные, хранят
 
 ## 9. Ссылки
 - `PLAN_SERVER_MULTIUSER.md` — §2 W2/W5, §5 Э2/Э3, §9 (M1).
-- `M1_HANDOFF_PROMPT.md` — промт для нового чата.
+- `docs/archive/M1_HANDOFF_PROMPT.md` — промт для нового чата.
 - `MIGRATION_PLAN_RUST.md` — карта кода крейтов.

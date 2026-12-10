@@ -1,9 +1,9 @@
 # PLAN_M5_EXTERNAL_CHAT.md — детальный план M5 («Хвосты M4 + внешняя чат-модель remote», Э6/W9)
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §2 (**W9** «Внешняя чат-модель», §7 п.3 —
-> анонимизация) и §5 (**этап Э6**; хвосты M4 — закрытие находок `M4_CODE_REVIEW.md`).
+> анонимизация) и §5 (**этап Э6**; хвосты M4 — закрытие находок `docs/archive/M4_CODE_REVIEW.md`).
 > Структура — по образцу `PLAN_M4_CONCURRENCY_SLA.md`. Промт предыдущего этапа —
-> `M5_HANDOFF_PROMPT.md`; код-ревью M4 — `M4_CODE_REVIEW.md` (F1–F9).
+> `docs/archive/M5_HANDOFF_PROMPT.md`; код-ревью M4 — `docs/archive/M4_CODE_REVIEW.md` (F1–F9).
 >
 > **Основание:** M1–M4 закрыты на ветке `server-multiuser`. Код-ревью M4 (09.10.2026)
 > показало: **приёмка SLA ≤5 мин не воспроизводима** (3 из 5 прогонов p95 ~315 с при
@@ -23,7 +23,7 @@
 
 | Факт | Где |
 |---|---|
-| F1-факты: «провальные» отчёты стенда (`p5_final`, `p5_idx`, `p5_norerank`) содержат ровно один запрос ~315 с при `granted=5`, `depth=0`, `total_wait_ms=0` — очередь не ждала; таймауты клиента 600 с → это реальный отклик. При n=5 `p95 = max` | `M4_CODE_REVIEW.md` §3 F1, `tools/parity/out/m4_load_*.json` |
+| F1-факты: «провальные» отчёты стенда (`p5_final`, `p5_idx`, `p5_norerank`) содержат ровно один запрос ~315 с при `granted=5`, `depth=0`, `total_wait_ms=0` — очередь не ждала; таймауты клиента 600 с → это реальный отклик. При n=5 `p95 = max` | `docs/archive/M4_CODE_REVIEW.md` §3 F1, `tools/parity/out/m4_load_*.json` |
 | Признак в логе резидента при выбросе: `[dispatcher] роль 'embedding': LOAD_ON_DEMAND` / `[busy] двигатель занят: load:embedding`; в статусе embedding/rerank `on_demand`, chat `keep` | `crates/hds-llama/src/{host.rs,config.rs}`, `llm_host status` |
 | F2-факты: в `serve_request` тяжёлый запрос при `Some(q)` сперва `q.acquire(...)` (ждёт до `wait_timeout_sec`=240 с) и только потом `route(...)`, где проверка Bearer даёт `401` | `crates/hds-mcp/src/http.rs` — `serve_request` (~542), тяжёлая ветка (~810–839), `route` (~84–110) |
 | F3-факты: дефолт `rate_limit.max_inflight` = 4 (лимитер M3), дефолт `llm_server.parallel` = 5 (server), очередь берёт лимит исполнения из `max_inflight` (`QueueConfig::from_config`); `hds check` печатает оба числа, рассинхрон не помечает | `crates/hds-core/src/{ratelimit.rs:45,queue.rs:101}`, `crates/hds-index/src/diag.rs` (пункт `queue`) |
@@ -41,7 +41,7 @@
 ## 2. Границы M5
 
 **Входит:**
-- **T0 — хвосты ревью M4** (`M4_CODE_REVIEW.md` F1–F9) — закрыть до новой функциональности:
+- **T0 — хвосты ревью M4** (`docs/archive/M4_CODE_REVIEW.md` F1–F9) — закрыть до новой функциональности:
   root-cause выброса 315 с (F1), auth до очереди (F2), согласование дефолтов (F3),
   полировка очереди (F4–F8), недостающие сокет-тесты (F9).
 - **Внешняя чат-модель `chat.provider: remote`** (контракт `PLAN_M4_CONCURRENCY_SLA.md`
@@ -102,7 +102,7 @@ chat:
 
 ## 4. Треки
 
-### T0. Хвосты ревью M4 (`M4_CODE_REVIEW.md` F1–F9) — 2–3 дн
+### T0. Хвосты ревью M4 (`docs/archive/M4_CODE_REVIEW.md` F1–F9) — 2–3 дн
 - [ ] **T0.1 (F1, приёмка):** ≥3 прогона `load5.py` одного конфига (`p5_16384`) +
       таймлайн (`polls` отчёта, лог резидента `[dispatcher]`/`[busy]`, снапшоты VRAM)
       → root-cause выброса ~315 с. Кандидаты: on-demand загрузка/перепланирование
@@ -154,7 +154,7 @@ chat:
 - [ ] `STATUS.md` (M5 целиком), `README.md` (§«Слоты и SLA» + provider remote),
       `README_SERVER_MULTIUSER.md` (сценарий remote + предупреждение об анонимизации),
       журнал §8a; `PLAN_SERVER_MULTIUSER.md` §9 — по завершении этапа;
-      `M4_CODE_REVIEW.md` — отметки о закрытии F1–F9 (история сохраняется).
+      `docs/archive/M4_CODE_REVIEW.md` — отметки о закрытии F1–F9 (история сохраняется).
 
 ## 5. Приёмка
 - [ ] `cargo test --workspace` зелёный; `cargo fmt --all --check`, `cargo clippy
@@ -193,17 +193,17 @@ chat:
 | T0.1 (F1) | `204a88b` | **Root-cause найден и устранён.** База (3 прогона до фикса, `m4_load_f1_r1..r3`): 315,6 / 315,7 / 46,5 с — выброс вероятностный 2 из 3. По логам резидента: on-demand **перезагрузка `embedding`** при тесной VRAM; fit-шаг движка `llama_params_fit_impl` («свободно ~1900 МиБ») завершается **~299 с** (рост ×~8 с каждой загрузкой в процессе: 0,57 → 4,2 → 27,3 → 299; знак «−» — баг печати движка); unlucky-запрос ждал перезагрузку целиком (315 ≈ 299+16), очередь `granted=5/total_wait_ms=0`. Фикс: в server-профиле embedding/rerank по умолчанию `retention: keep` (явный ключ сильнее; desktop — `load_on_demand` как раньше) + прогрев embedding/rerank при старте llm-host (`host.rs`, после загрузки чата; ошибка прогрева — НЕ молчаливая). Стенд: `load5.py` в песочном llm-конфиге теперь `profile: server`. Приёмка: **3/3 прогона max ≤ 300 с — 34,1 / 34,0 / 33,9 с** (`m4_load_f1_fix_r1..r3.json`); прогрев виден в логе (fit 0,91/0,09 с), в ходе прогонов загрузок нет. Хвост: рост fit-шага от числа загрузок — кандидат в `engine-patch` (P5). |
 | T1/T2/T3 (задел remote) | `204a88b` | Конфиг-контракт по §3.5 плана M4: `chat.provider` (`local|remote`, дефолт `local`), `chat.api_key` (`hds_core::config::{chat_provider,chat_api_key}`); RAG (`hds-search/src/rag.rs`) ходит в `chat.base_url` через `hds-core::http::request_url` — **TLS-клиент rustls** (корни webpki; только исходящие, периметр = reverse-proxy) + `Authorization: Bearer` при непустом ключе; `parse_url` (дефолт-порты 80/443, IPv6) с юнит-тестами, тест `request_url` на живом фейк-сервере OpenAI-формата. llm-host: при `chat.provider: remote` chat-роль **не планится** (`config.rs::build` — предупреждение в `warnings`), fit-гейт/VRAM без chat; `hds check` — новый пункт `chat_provider` (remote без `base_url`/`api_key` → warn, секрет не печатается, напоминание про анонимизацию W9). `cargo test --workspace` (369+ новых), fmt/clippy `-D warnings` — зелёные. |
 | T4 (стенд remote) | `ae0c664` | `load5.py`: флаг `--chat-remote fake|<url>` (+`--remote-port`, `--remote-latency`) и встроенный фейковый OpenAI-сервер (`/v1/chat/completions`, счётчики запросов/авторизации); при remote llm-конфиг получает `chat.provider: remote` (chat-роль не планится), ожидание готовности — по embedding-фасаду. Приёмка `m4_load_m5_remote_r1.json`: 5 × `ask_my_files` → **200×5, p95 6,8 с** (fake latency 3 с), remote-счётчик `requests=5, auth_ok=5` (Bearer доходит), **VRAM 1102 → 1121 МиБ** (было 8916 → 9643 — chat-роль освободила ~7,8 ГиБ), ответы содержат текст remote + источники поиска. |
-| T5 (доки) | `0b5aa48` | `STATUS.md` (блок M5), `README.md` (root-cause/фикс SLA + раздел «Внешний chat-provider remote»), `README_SERVER_MULTIUSER.md` §8/§8a, `M4_CODE_REVIEW.md` §8 (отметки закрытия F1–F9), `config.example.yaml` (`chat.provider/api_key`, `llm:` про ретенцию, `rate_limit.max_inflight`); промт следующего чата — `M5_HANDOFF_PROMPT_2.md`. |
-| закрытие | (этот коммит) | Приёмка §5 сверена с фактом: `cargo test --workspace` — 87 наборов / 0 failed; `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` — чисто; F1 — 3/3 в SLA (34,1/34,0/33,9 с, отчёты на месте); F2–F8 — юнит/сокет-тесты зелёные; remote — `m4_load_m5_remote_r1.json` (200×5, p95 6,8 с, VRAM 1102→1121 МиБ); рантайм: `hds check` — `chat_provider: ok`, `llm status` — desktop-профиль (chat LOADED keep, embedding/rerank on_demand). Статус этапа добавлен в `PLAN_SERVER_MULTIUSER.md` §9, `STATUS.md` — «выполнен». Хвосты перенесены явно: рост fit-шага движка (engine-patch P5), анонимизация W9, `remote` на реальном доверенном API, чек-лист внешнего HTTPS, F9 (M3 `Host`), T0.9 (вопросы заказчику), M5-1…M5-3 (`M5_CODE_REVIEW.md` §5). |
-| код-ревью M5 | (этот коммит) | `M5_CODE_REVIEW.md` — принят без условий; независимые рантайм-проверки: 87 наборов / 0 failed; пересчёт артефактов стенда; повторные прогоны `m5rev_r1` (p95 33,8 с) и `m5rev_remote` (200×5, Bearer 5/5, VRAM 1102→1121 МиБ); песочные пробы `hds check` (5 конфигов, секрет не печатается). Некритичные замечания M5-1…M5-3 — в хвосты следующего этапа (детали — §3 ревью). |
+| T5 (доки) | `0b5aa48` | `STATUS.md` (блок M5), `README.md` (root-cause/фикс SLA + раздел «Внешний chat-provider remote»), `README_SERVER_MULTIUSER.md` §8/§8a, `docs/archive/M4_CODE_REVIEW.md` §8 (отметки закрытия F1–F9), `config.example.yaml` (`chat.provider/api_key`, `llm:` про ретенцию, `rate_limit.max_inflight`); промт следующего чата — `docs/archive/M5_HANDOFF_PROMPT_2.md`. |
+| закрытие | (этот коммит) | Приёмка §5 сверена с фактом: `cargo test --workspace` — 87 наборов / 0 failed; `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` — чисто; F1 — 3/3 в SLA (34,1/34,0/33,9 с, отчёты на месте); F2–F8 — юнит/сокет-тесты зелёные; remote — `m4_load_m5_remote_r1.json` (200×5, p95 6,8 с, VRAM 1102→1121 МиБ); рантайм: `hds check` — `chat_provider: ok`, `llm status` — desktop-профиль (chat LOADED keep, embedding/rerank on_demand). Статус этапа добавлен в `PLAN_SERVER_MULTIUSER.md` §9, `STATUS.md` — «выполнен». Хвосты перенесены явно: рост fit-шага движка (engine-patch P5), анонимизация W9, `remote` на реальном доверенном API, чек-лист внешнего HTTPS, F9 (M3 `Host`), T0.9 (вопросы заказчику), M5-1…M5-3 (`docs/archive/M5_CODE_REVIEW.md` §5). |
+| код-ревью M5 | (этот коммит) | `docs/archive/M5_CODE_REVIEW.md` — принят без условий; независимые рантайм-проверки: 87 наборов / 0 failed; пересчёт артефактов стенда; повторные прогоны `m5rev_r1` (p95 33,8 с) и `m5rev_remote` (200×5, Bearer 5/5, VRAM 1102→1121 МиБ); песочные пробы `hds check` (5 конфигов, секрет не печатается). Некритичные замечания M5-1…M5-3 — в хвосты следующего этапа (детали — §3 ревью). |
 
 ## 9. Ссылки
-- `M5_CODE_REVIEW.md` — код-ревью этапа (принято без условий; замечания M5-1…M5-3 в §5).
+- `docs/archive/M5_CODE_REVIEW.md` — код-ревью этапа (принято без условий; замечания M5-1…M5-3 в §5).
 - `PLAN_SERVER_MULTIUSER.md` — §2 W9, §5 Э6, §7 (анонимизация), §9.
-- `M4_CODE_REVIEW.md` — находки F1–F9 (источник трека T0).
+- `docs/archive/M4_CODE_REVIEW.md` — находки F1–F9 (источник трека T0).
 - `PLAN_M4_CONCURRENCY_SLA.md` — §3.5 (контракт ключей remote — не менять), §8a.
 - `tools/parity/load5.py` — стенд; `tools/parity/out/` — артефакты (гитигнор).
-- `M5_HANDOFF_PROMPT.md` — промт предыдущего этапа.
+- `docs/archive/M5_HANDOFF_PROMPT.md` — промт предыдущего этапа.
 
 - [ ] `config.example.yaml`: ключи с пояснениями (анонимизация — W9, предупреждение).
 

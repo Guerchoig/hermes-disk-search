@@ -2,11 +2,11 @@
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §2 (**W10**), §5 (**этап Э7**), §9.
 > Структура — по образцу `PLAN_M6_GPU_MULTIVENDOR.md`; код-ревью предыдущего этапа —
-> `M6_CODE_REVIEW.md`.
+> `docs/archive/M6_CODE_REVIEW.md`.
 >
 > **Основание:** M1–M6 закрыты. По дорожной карте §5 после **Э5** (M6) и **Э6** (M5)
 > идёт **Э7** «Управление службами и токенами из UI (W10)». M6 прошёл код-ревью
-> (`M6_CODE_REVIEW.md`, принят; в хвостах — M6-1 и решение по F-m6-t5-1).
+> (`docs/archive/M6_CODE_REVIEW.md`, принят; в хвостах — M6-1 и решение по F-m6-t5-1).
 > **Статус:** запланирован 10.10.2026. Ветка — **`server-multiuser`**.
 >
 > **Зависимости:** M1 (доступ: `data/access.yaml`, токены, `/api/access/*`, `hds user|token`),
@@ -26,7 +26,7 @@
 | **Управляющие POST UI уже под admin-гейтом и CSRF:** `ui_auth_gate` (server-режим: Bearer admin), `is_admin_op = POST /api/*`, аудит `admin_op` | `crates/hds-ui/src/lib.rs` (~1424–1431), `crates/hds-core/src/audit.rs` |
 | **Профиль:** службы — только `profile: server` (ставит `installers/install_server.ps1`, запускается от администратора/LocalSystem); desktop-профиль — автозапуск Планировщиком, служб нет | `crates/hds-core/src/config.rs` (`Profile`, ~210), `installers/install_server.{ps1,command}`, `PLAN_M2_SERVER_PROFILE.md` §4 |
 | **Права:** управление SCM требует прав администратора; UI-служба идёт от LocalSystem (права есть), `hds ui` в desktop/пользовательском режиме — прав нет (нужна честная ошибка, а не падение) | `PLAN_M2_SERVER_PROFILE.md`, `hds-cli::cmd::service::scm` |
-| **Ревью-хвосты M6 в зоне досягаемости:** M6-1 (`hds check` `gpu_roles` не читает `llm.<role>.device`), M6-4 (косметика `CUDA ,`), F-m6-t5-1 (клиенты всегда шлют `gpu`) | `M6_CODE_REVIEW.md` §3 |
+| **Ревью-хвосты M6 в зоне досягаемости:** M6-1 (`hds check` `gpu_roles` не читает `llm.<role>.device`), M6-4 (косметика `CUDA ,`), F-m6-t5-1 (клиенты всегда шлют `gpu`) | `docs/archive/M6_CODE_REVIEW.md` §3 |
 
 ## 2. Границы M7
 
@@ -246,7 +246,7 @@ Apple Silicon (Э11); анонимизация внешнего API (W9); нов
 - [x] `PLAN_SERVER_MULTIUSER.md` §9 — статус-блок M7 (по образцу M6; **решения §5 не менялись**).
 - [x] Учтены находки T5 (`sc.exe create` через `raw_arg`; локализация `sc qc`).
 - **Этап M7/Э7 закрыт** (T0–T6). Следующий шаг — код-ревью этапа (по образцу M6:
-      `M7_CODE_REVIEW.md`), затем Э8/Э9 (пакеты установки) по дорожной карте §5.
+      `docs/archive/M7_CODE_REVIEW.md`), затем Э8/Э9 (пакеты установки) по дорожной карте §5.
 
 ## 5. Приёмка
 
@@ -280,7 +280,7 @@ Apple Silicon (Э11); анонимизация внешнего API (W9); нов
 
 ## 7. Ссылки
 - `PLAN_SERVER_MULTIUSER.md` — §2 **W10**, §5 **Э7**, §9 (статусы).
-- `PLAN_M6_GPU_MULTIVENDOR.md` + `M6_CODE_REVIEW.md` — предыдущий этап и его ревью (T0).
+- `PLAN_M6_GPU_MULTIVENDOR.md` + `docs/archive/M6_CODE_REVIEW.md` — предыдущий этап и его ревью (T0).
 - `PLAN_M2_SERVER_PROFILE.md` §4 (службы), `PLAN_M1_ACCESS_PROJECTS.md` (токены/UI-доступ),
   `PLAN_M3_NETWORK_PERIMETER.md` (аудит/CSRF).
 - Код: `crates/hds-cli/src/cmd/service.rs`, `crates/hds-ui/src/lib.rs`, `page.rs`,

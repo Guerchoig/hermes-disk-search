@@ -7,8 +7,8 @@
 **Релиз 0.27.0 выпущен 22.11.2026** (тег `v0.27.0`): Windows-only, ассетов и джоб
 macOS нет. Рантайм движка публикуется из зеркала `engine-runtime-v1.15` (upstream
 v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engine-manifest.json`.
-Отчёты: `AGENT_A6_REPORT.md` (фаза A6), `AGENT_A5_REPORT.md`/`AGENT_A4_REPORT.md`;
-журналы — `AGENT_A6_STAGES.md`, `AGENT_A5_STAGES.md`, `AGENT_A4_STAGES.md`.
+Отчёты: `docs/archive/AGENT_A6_REPORT.md` (фаза A6), `docs/archive/AGENT_A5_REPORT.md`/`docs/archive/AGENT_A4_REPORT.md`;
+журналы — `docs/archive/AGENT_A6_STAGES.md`, `docs/archive/AGENT_A5_STAGES.md`, `docs/archive/AGENT_A4_STAGES.md`.
 
 | Под-этап | Коммит | Что «снаружи» (кратко) |
 |---|---|---|
@@ -478,13 +478,13 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > Чек-лист внешнего HTTPS — на машине с доменом/сертификатом (вне dev-стенда).
 > Трек **T6** (доклад) — этот коммит: `README.md` §«Слоты и SLA»,
 > `README_SERVER_MULTIUSER.md` §8/§11, `STATUS.md`, `PLAN_SERVER_MULTIUSER.md` §9,
-> журнал `PLAN_M4_CONCURRENCY_SLA.md` §8a, закрытие `M3_CODE_REVIEW.md` (T0).
+> журнал `PLAN_M4_CONCURRENCY_SLA.md` §8a, закрытие `docs/archive/M3_CODE_REVIEW.md` (T0).
 > **Этап M4 закрыт** (T0–T6). Открыто осознанно: F9 (`Host`) и вопросы заказчику
 > (T0.9), выброс p95 T5 (см. выше). Детали — `PLAN_M4_CONCURRENCY_SLA.md` §8a.
-> **Промт для следующего чата — `M5_HANDOFF_PROMPT.md`** (M4 закрыт; точка входа,
+> **Промт для следующего чата — `docs/archive/M5_HANDOFF_PROMPT.md`** (M4 закрыт; точка входа,
 > хвосты, контракты T3/T4, грабли, порядок возврата сервисов, перезапуск стенда T5).
 >
-> **Код-ревью M4 проведено (09.10.2026) — `M4_CODE_REVIEW.md`:** M4 (T0–T6) —
+> **Код-ревью M4 проведено (09.10.2026) — `docs/archive/M4_CODE_REVIEW.md`:** M4 (T0–T6) —
 > **принять с условиями**. Код закрыт и проверен независимо (`cargo test --workspace`
 > = 369 passed / 0 failed, `fmt`/`clippy` чисто; T1–T4 подтверждены рантаймом:
 > PRAGMA на живой БД, сокет-тесты `429/503`/квот, снапшот очереди, `/props` с
@@ -499,8 +499,8 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > одновременных RAG, а не 5; **F4–F9** — полировка очереди, док ≠ код про «FIFO внутри
 > пользователя», мёртвый дубликат `Limiter::inflight_*`, `Retry-After` таймаута,
 > allowlist `journal_mode`, покрытие. Открытые хвосты F1–F9 перенесены в
-> `M5_HANDOFF_PROMPT.md` («Что осталось») — разбирать до новых фич; статус M3-хвостов и
-> вопросов заказчику без изменений (см. `M4_CODE_REVIEW.md` §5).
+> `docs/archive/M5_HANDOFF_PROMPT.md` («Что осталось») — разбирать до новых фич; статус M3-хвостов и
+> вопросов заказчику без изменений (см. `docs/archive/M4_CODE_REVIEW.md` §5).
 >
 > **Этап M5 — «Хвосты M4 + внешняя чат-модель remote» (T0-хвосты + Э6/W9) выполнен
 > (10.10.2026, детали и коммиты — `PLAN_M5_EXTERNAL_CHAT.md` §8a; статус —
@@ -537,7 +537,7 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > (`chat_provider`) — ok на боевом desktop-конфиге. Выбор следующего этапа —
 > за владельцем (Э5 «GPU per-role/multi-vendor» / анонимизация W9 / патч
 > движка P5 — рост fit-шага).
-> **Код-ревью M5 проведено (10.10.2026) — `M5_CODE_REVIEW.md`: принято без условий**
+> **Код-ревью M5 проведено (10.10.2026) — `docs/archive/M5_CODE_REVIEW.md`: принято без условий**
 > (независимые рантайм-проверки: 87 наборов / 0 failed, пересчёт отчётов стенда,
 > повторные прогоны `m5rev_r1` — p95 33,8 с и `m5rev_remote` — 200×5/Bearer 5/5/
 > VRAM ~1,1 ГиБ; секрет в `hds check` не печатается). Некритичные замечания
@@ -549,7 +549,7 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > поддержки (warn); чат-реплики одинаковые (масштаб под пользователей), индексация —
 > **один** экземпляр, транскрибация — экземпляр на карту, один фасад с внутренней
 > маршрутизацией. План — `PLAN_M6_GPU_MULTIVENDOR.md` (**ревизия 2**); актуальный промт —
-> `M6_HANDOFF_PROMPT_4.md` (T0/T1/T2/T3 закрыты; промты 1–3 устарели).
+> `docs/archive/M6_HANDOFF_PROMPT_4.md` (T0/T1/T2/T3 закрыты; промты 1–3 устарели).
 > **Закрыто:** **T0** — спайк **GO** (Vulkan-бэкенд берём только из нашего дерева: чужие
 > `ggml-vulkan.dll` несовместимы — b11528 `api_version=3`, b11200 крашит процесс, апстрим
 > сменил layout `ggml_backend_buffer_i` без бампа версии) — `39980b7`, `d635d03`;
@@ -642,7 +642,7 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > Стенд: владельца сейчас интересует прежде всего **транскрибация** (использует изредка) —
 > приёмка T5 переориентирована на неё; боевой резидент возвращён в работу, `index.pause` не снят.
 >
-> **M6/T0 закрыт — GO (10.10.2026, промт `M6_HANDOFF_PROMPT_2.md`).** `ggml-vulkan.dll`
+> **M6/T0 закрыт — GO (10.10.2026, промт `docs/archive/M6_HANDOFF_PROMPT_2.md`).** `ggml-vulkan.dll`
 > собран из нашего дерева (`ENGINEbuilds`; скрипт `tools/parity/out/build_ggml_vulkan.cmd` +
 > `-DLLAMA_BUILD_{SERVER,TOOLS,COMMON}=OFF`; 56 МБ; импорты ⊆ нашей `ggml-base.dll`, 0 missing)
 > и подложен в песочницу `tools/parity/out/engine-vulkan` (чужие сборки непригодны — краш без
@@ -922,7 +922,7 @@ v1.15 отдаёт 404), sha256 закреплены в `runtime-manifests/engin
 > следующий этап. Десктоп-профиль не изменён; боевой стенд возвращён (`index.pause` не снимался).
 >
 > **Следующий этап — Э9/M9 «Клиентский пакет установки» (Cline без Hermes):** план —
-> `PLAN_M9_CLIENT_PACKAGE.md` (треки T0–T5), промт — `M8_HANDOFF_PROMPT_3.md`. Отложенный хвост
+> `PLAN_M9_CLIENT_PACKAGE.md` (треки T0–T5), промт — `docs/archive/M8_HANDOFF_PROMPT_3.md`. Отложенный хвост
 > Э8: HTTPS через TLS-прокси (машина с сертификатом) и живой цикл «клиент + внешний сервер».
 >
 > **Этап M9 — «Клиентский пакет установки» (Э9/W7) выполнен (10.10.2026, ветка `server-multiuser`;

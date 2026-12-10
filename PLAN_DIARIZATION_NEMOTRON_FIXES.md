@@ -1,12 +1,12 @@
 # PLAN_DIARIZATION_NEMOTRON_FIXES.md — план исправления замечаний код-ревью
 
-> **Основание:** `DIARIZATION_NEMOTRON_CODE_REVIEW.md` (21.10.2026, ветка `server-multiuser`,
+> **Основание:** `docs/archive/DIARIZATION_NEMOTRON_CODE_REVIEW.md` (21.10.2026, ветка `server-multiuser`,
 > коммиты `968c2ab..abda621`). **Статус:** черновик к исполнению; задачи F1–F3 — обязательны
 > до тега `v0.21.0`, F4–F9 — желательно в тот же релиз, F10–F16 — техдолг.
 > **Связанные документы:** `PLAN_DIARIZATION_NEMOTRON.md` (решения владельца §7),
 > `PLAN_AUTO_TRANSCRIBE.md` §5 (контракт `.md`/sidecar), `RELEASING.md`,
 > `cline-rules/dev-machine.md` (разрешено останавливать процессы/освобождать GPU).
-> **Промт для нового чата:** `DIARIZATION_NEMOTRON_FIXES_HANDOFF_PROMPT.md`.
+> **Промт для нового чата:** `docs/archive/DIARIZATION_NEMOTRON_FIXES_HANDOFF_PROMPT.md`.
 > **Инварианты, которые нельзя нарушить:** формат `.md` (`### SPEAKER_NN [HH:MM:SS - HH:MM:SS]`,
 > `UNASSIGNED`), `.orig.md`/`.speakers.json`, ключи `POST /internal/transcribe` (только
 > аддитивные добавления), legacy-путь sortformer, решения владельца §7 плана.

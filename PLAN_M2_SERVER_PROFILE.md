@@ -2,7 +2,7 @@
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §5 (этап **Э1**), §2 (**W1**; частично W2/W10).
 > Структура — по образцу `PLAN_M1_ACCESS_PROJECTS.md`. Промт для нового чата —
-> `M2_HANDOFF_PROMPT.md`.
+> `docs/archive/M2_HANDOFF_PROMPT.md`.
 >
 > **Статус:** **выполнен 07.10.2026** — T0 (дефекты M1), T1 (профиль), T2 (серверные
 > пути), T3 (bind UI из конфига), T4 (службы Windows/macOS + installers), T5
@@ -226,6 +226,6 @@
 - `PLAN_SERVER_MULTIUSER.md` — §2 W1/W2/W10, §5 Э1, §9.
 - `PLAN_M1_ACCESS_PROJECTS.md` — фундамент M1 (проекты, токены, фильтр).
 - `README_SERVER_MULTIUSER.md` — сценарии подсистемы доступа.
-- `M2_HANDOFF_PROMPT.md` — промт для нового чата.
+- `docs/archive/M2_HANDOFF_PROMPT.md` — промт для нового чата.
 
 

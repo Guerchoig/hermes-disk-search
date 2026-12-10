@@ -2,8 +2,8 @@
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §2 (**W3** «Конкурентность, планирование и квоты»)
 > и §5 (**этап Э4**). Структура — по образцу `PLAN_M2_SERVER_PROFILE.md` /
-> `PLAN_M3_NETWORK_PERIMETER.md`. Промт для нового чата — `M4_HANDOFF_PROMPT.md`.
-> Код-ревью предыдущего этапа — `M3_CODE_REVIEW.md`.
+> `PLAN_M3_NETWORK_PERIMETER.md`. Промт для нового чата — `docs/archive/M4_HANDOFF_PROMPT.md`.
+> Код-ревью предыдущего этапа — `docs/archive/M3_CODE_REVIEW.md`.
 >
 > **Основание:** M1 (доступ/токены/проекты), M2 (серверный профиль и службы) и M3
 > (сетевая часть Э2: TLS-прокси, аудит, rate-limit, hardening) закрыты на ветке
@@ -17,8 +17,8 @@
 > M2 (профиль `server`, каталог состояния), M3 (rate-limit/аудит/периметр — база для
 > очереди и квот, а также источник хвостов трека **T0**).
 >
-> **Включает трек T0** — хвосты `M3_CODE_REVIEW.md`: §3 (F1–F10) и §5 (незакрытые
-> F5–F10 из `M2_CODE_REVIEW.md`). Это условие «не потерять хвосты» — они закрываются
+> **Включает трек T0** — хвосты `docs/archive/M3_CODE_REVIEW.md`: §3 (F1–F10) и §5 (незакрытые
+> F5–F10 из `docs/archive/M2_CODE_REVIEW.md`). Это условие «не потерять хвосты» — они закрываются
 > **первыми** коммитами этапа, как это было в M2/M3.
 
 ## 1. Вводные (факты из кода, а не предположения)
@@ -39,7 +39,7 @@
 ## 2. Границы M4
 
 **Входит:**
-- **T0 — хвосты ревью** (`M3_CODE_REVIEW.md` §3 и §5) — закрыть до новой функциональности.
+- **T0 — хвосты ревью** (`docs/archive/M3_CODE_REVIEW.md` §3 и §5) — закрыть до новой функциональности.
 - **Конкурентность БД:** `journal_mode=WAL` + `busy_timeout` + read-only соединения
   читателей; один писатель (инвариант + тест); стресс-прогон «5 чтений + индексация».
 - **Слоты чата под SLA:** `llm_server.parallel` 5–6 с расчётом VRAM существующим бюджетом,
@@ -71,10 +71,10 @@
 
 | Источник | Что | Куда |
 |---|---|---|
-| `M3_CODE_REVIEW.md` §3 F1–F5 | `token_issue` в аудите; `admin_op` с фактическим статусом; UI-`unauthorized` с method/path; доставка `503`/`413` (обрыв соединения); сокет-тесты T3/T4 | T0 |
-| `M3_CODE_REVIEW.md` §3 F6–F10 | разбор JSON-RPC вместо подстроки; `/health` вне лимитов; пункт «периметр» в `hds check`; `Host` (поправить план либо прочитать); мелочи (версия в `/health`, заголовки лимитов, асимметрия аудита, read-timeout) | T0 |
-| `M3_CODE_REVIEW.md` §5 (из `M2_CODE_REVIEW.md`) | **F5** PID-файлы (писать в `run`, чистить, проверять личность процесса), **F6** дубль `system_state_dir`, **F7** пароль в аргументах `hds login`, **F10.1–F10.4** (комментарий конфига, логи LaunchDaemon, тест `current_service_role`, кэш `access_path`) | T0 |
-| `M3_CODE_REVIEW.md` §5 F9 (M2) | `install_server.ps1` снимает задачу автотранскрибации без замены | **вопрос заказчику** (T0.9) |
+| `docs/archive/M3_CODE_REVIEW.md` §3 F1–F5 | `token_issue` в аудите; `admin_op` с фактическим статусом; UI-`unauthorized` с method/path; доставка `503`/`413` (обрыв соединения); сокет-тесты T3/T4 | T0 |
+| `docs/archive/M3_CODE_REVIEW.md` §3 F6–F10 | разбор JSON-RPC вместо подстроки; `/health` вне лимитов; пункт «периметр» в `hds check`; `Host` (поправить план либо прочитать); мелочи (версия в `/health`, заголовки лимитов, асимметрия аудита, read-timeout) | T0 |
+| `docs/archive/M3_CODE_REVIEW.md` §5 (из `docs/archive/M2_CODE_REVIEW.md`) | **F5** PID-файлы (писать в `run`, чистить, проверять личность процесса), **F6** дубль `system_state_dir`, **F7** пароль в аргументах `hds login`, **F10.1–F10.4** (комментарий конфига, логи LaunchDaemon, тест `current_service_role`, кэш `access_path`) | T0 |
+| `docs/archive/M3_CODE_REVIEW.md` §5 F9 (M2) | `install_server.ps1` снимает задачу автотранскрибации без замены | **вопрос заказчику** (T0.9) |
 | M3 §5 (приёмка) | внешний HTTPS-обход (Cline/браузер через прокси) — на машине с доменом | чек-лист §5 |
 | `PLAN_SERVER_MULTIUSER.md` §9 | «отправка во внешний API» (Э2 tail = W9/Э6) | **M5**, задел в §3.5 |
 
@@ -148,7 +148,7 @@ chat:
 
 ## 4. Треки
 
-### T0. Хвосты ревью (`M3_CODE_REVIEW.md`) — 2–3 дн
+### T0. Хвосты ревью (`docs/archive/M3_CODE_REVIEW.md`) — 2–3 дн
 - [ ] **T0.1 (F1):** `token_issue` в аудит при выдаче токена (login и любые будущие выдачи);
       либо явно вычеркнуть событие из плана и доков. Тест: логин → в JSONL есть `token_issue`.
 - [ ] **T0.2 (F2):** `admin_op` пишется **после** маршрута с фактическим статусом; ограничить
@@ -213,7 +213,7 @@ chat:
 - [ ] Индексация уступает запросам: проверка инварианта под нагрузкой (запрос не ждёт писателя
       БД; индекс встаёт на паузу) — совместно с T1/T3.
 - [ ] Тесты: два токена одного пользователя делят одну квоту (регресс на дефект «квота
-      удваивается», `M3_CODE_REVIEW.md` F10.3).
+      удваивается», `docs/archive/M3_CODE_REVIEW.md` F10.3).
 
 ### T5. Нагрузочная приёмка 5 × `ask_my_files` — 1–2 дн
 - [ ] Скрипт нагрузки (`tools/parity/load5.py` или расширение `measure_run.py`): 5 клиентов
@@ -229,7 +229,7 @@ chat:
 ### T6. Доклад — 0,5 дн
 - [ ] `README.md` (§«Слоты и SLA», очередь/квоты, WAL), `README_SERVER_MULTIUSER.md`,
       `STATUS.md`, `PLAN_SERVER_MULTIUSER.md` §9 (статус M4), журнал исполнения в этом файле (§8a).
-- [ ] Закрыть `M3_CODE_REVIEW.md` в части T0 (отметить закрытые находки), не удаляя историю.
+- [ ] Закрыть `docs/archive/M3_CODE_REVIEW.md` в части T0 (отметить закрытые находки), не удаляя историю.
 
 ## 5. Приёмка M4 (черновик)
 
@@ -295,7 +295,7 @@ chat:
 - `installers/install_server.*`, `config.example.yaml` — новые ключи и серверные дефолты
 - `tools/parity/` — скрипт нагрузки и отчёт (`out/m4_load.json`)
 - `README.md`, `README_SERVER_MULTIUSER.md`, `STATUS.md`, `PLAN_SERVER_MULTIUSER.md`,
-  `M3_CODE_REVIEW.md` (отметки T0)
+  `docs/archive/M3_CODE_REVIEW.md` (отметки T0)
 
 ## 8a. Журнал исполнения
 
@@ -313,7 +313,7 @@ _(заполняется по ходу этапа: шаг → коммит → �
 | T0 F10/F5 | `86df668` | `/health` без `version`; 404 без эха пути (MCP+UI); `429` c `X-RateLimit-Remaining/Reset`; `tool_call` аудитится и без `access.enabled`; read-timeout сокета `http.read_timeout_sec` (30 с) в обоих серверах. Сокет-тесты XFF (доверие) + заголовки лимитов. |
 | T0 F6/F10 (M2) | `4ba31ec` | Хвосты M2: логи LaunchDaemon (`StandardOutPath/ErrorPath`), тест `role_from_args`, комментарий `profile:` в `config.example.yaml`, `access_path_from` (без повторной загрузки конфига), тест паритета `system_state_dir`. |
 | T0 F9 | — | **Не реализовано:** `Host` не читается; по ревью правильнее поправить формулировку `PLAN_M3_NETWORK_PERIMETER.md` §3.1 (боевой план не переписываем — оставлено открытым). |
-| T0.9 | — | **Вопросы заказчику (не код):** автотранскрибация в server-профиле (`install_server.ps1:69` снимает задачу без замены) и `hds login` без пароля в argv — см. `M3_CODE_REVIEW.md` §5 F7/F9. |
+| T0.9 | — | **Вопросы заказчику (не код):** автотранскрибация в server-профиле (`install_server.ps1:69` снимает задачу без замены) и `hds login` без пароля в argv — см. `docs/archive/M3_CODE_REVIEW.md` §5 F7/F9. |
 | T1 (премиса) | `df37fa8` | Тест-«замок»: `connect()` ставит `journal_mode=WAL` + `busy_timeout` (≥5000 мс). **Факт §1 плана («PRAGMA/busy_timeout не задаются нигде») неверен** — WAL/busy_timeout уже есть (порт Python). Значит T1 = read-only читатели + ключи `db.*` + стресс, а не «включить WAL». ⚠ read-only + WAL требует доступа к `-shm` (или `immutable=1`), и RO нельзя открывать через `connect()` (там DDL). |
 | T1 | `0395ab7` | Ключи `db.{busy_timeout_ms,journal_mode,read_only_conns}` — дефолты по профилю (server: 5000/wal/true; desktop: 30000/false — прежнее поведение, `connect` сохранён как обёртка `open_rw` с дефолтами). Разделение соединений: `open_rw` (единственный писатель — конвейер индексации/watcher; DDL+WAL+synchronous+foreign_keys+busy_timeout из конфига) и `open_ro` (читатели MCP/UI/CLI-поиск/ask/status — read-only, без DDL; отсутствующая база → явная ошибка; грабля `-shm` задокументирована в коде). `hds check` показывает фактические PRAGMA. Стресс «5 читателей + писатель» без `SQLITE_BUSY`/«database is locked» — `hds-core/tests/db_concurrency.rs` (debug **и** release), RO-отказ записи, тест ключей/дефолтов. Рантайм: живой писатель (`hds index` в песочнице HDS_ROOT) + параллельные `hds status`/`hds search` — 0 «locked»; `hds check`: server → WAL/5000 мс, desktop → WAL/30000 мс. README: бэкап только `VACUUM INTO`/`.backup` (пометка Э10). |
 | T2 | `c07a367` | Слоты чата и VRAM. **Два корневых дефекта, найденных замером:** (1) `n_parallel` вообще не выставлялся в `InstanceSpec` — до движка доходила единица, и 5 одновременных запросов шли строго по очереди (а наш `/props` показывал 5 — своё значение); (2) шлюз движка (`Gate`, `Mutex`) держался **всю генерацию** — даже с 5 слотами вызовы сериализовались бы. Правки: `registry::plan_role` передаёт слоты (у чата — `llm_server.parallel`, у индексных ролей явная 1: у них делится контекст слота, а батч эмбеддингов один); `Gate` → `RwLock` + разделяемый режим (`with_shared`/`try_with_shared`) для chat/embeddings/rerank, эксклюзив — для управления кластером; `Busy::holders` (страж брошенных запросов и heartbeat продолжают узнавать метку `engine`); быстрый путь запроса: роль загружена → сразу разделяемая генерация (пауза индексации — через lease, без обращения к кластеру); дефолт `llm_server.parallel` по профилю (server 5 / desktop 1) в `hds-llama::config` + хелперы `hds_core::config::{llm_parallel,llm_parallel_default}`; **fit-гейт** на старте (KV от контекста **слота** — прежняя формула завышала оценку в `parallel` раз; + compute-буфер): чат не влез — явная ошибка «нужно/свободно/резерв» + подсказка, индексные роли — громкое предупреждение; `hds check`: фактические слоты из `/props` рядом с настроенным `parallel` (расхождение → warn). Тесты: `gate` (параллельность 3×300 мс < 800 мс, эксклюзив видит разделяемых как `Busy` и наоборот, poison), `budget::kv_is_linear_in_total_tokens`, `config::parallel_defaults_by_profile`, `hds-core` дефолты; `cargo test --workspace` зелёный, clippy `-D warnings`/fmt чисты. **Замеры (рантайм, RTX 3060, 5 одновременных чат-запросов по 300 токенов, KV q8_0):** 2 слота × 32768 → VRAM 8129 МиБ, wall 33,7 с; 3 × 32768 → 8723 МиБ, 27,1 с; 5 × 16384 → 8553 МиБ, **21,3 с, все пять параллельно** (до правок те же 5 запросов — 43,4 с последовательно по 8,4 с); 5 × 32768 → **отказ гейта** (нужно 10668 + резерв 1024, свободно 11385 — не хватает 307 МиБ); 5 × 65536 (боевой контекст) → отказ (13388 + 1024 > 11385). Отчёты — `tools/parity/out/m4_slots_*.json` (гитигнор), числа — README (§«Слоты и SLA») и `config.example.yaml`. Рантайм-проверки: `hds check` в песочнице `HDS_ROOT`/`HDS_CONFIG` — пункт `chat` = «отвечает ('?'), слотов 5»; старт с невлезающим `parallel` — падение с числами и кодом 1. |
@@ -321,18 +321,18 @@ _(заполняется по ходу этапа: шаг → коммит → �
 | T4 | `dd093fc` (+`9f1de05` docs) | Квоты и приоритеты по пользователю. **Ключ лимитов/квот сменился с токена на ПОЛЬЗОВАТЕЛЯ** (`user:<login>` по валидному Bearer, иначе `ip:<addr>`; новый `hds-mcp::http::limit_key`, `user_key` сделан `pub`) — «два токена одного пользователя» больше не удваивают квоту (регресс M3 F10.3); `rate_limit.per_token: true` возвращает пер-токенный ключ, но частота всё равно ограничивается агрегатом `requests_per_min_per_user`. Новые ключи `rate_limit.{max_inflight_per_user (дефолт 2), requests_per_min_per_user (дефолт = rpm), per_token}` + хелпер `Limiter::user_inflight_limit() = min(max_inflight_per_user, max_inflight)`. Пер-пользовательский предел исполнения: в очереди (`queue::can_admit`-ветка `acquire`) — новый `QueueReject::PerUser{limit}` → немедленный `429` + hint про `rate_limit.max_inflight_per_user` (учитывается, только если строже глобального `max_inflight`; уже стоящий в очереди запрос не перепроверяется); без очереди (desktop / `queue.enabled:false`) — `Limiter::{user_inflight_acquire,user_inflight_release}` + `too_many_user`. Метрики: `rejected_user` и `max_inflight_per_user` в снапшоте очереди; `hds check`/`/api/diagnostics` (пункт `queue`) показывают пер-пользовательский предел и отказы. `config.example.yaml` — ключи и пояснения. Тесты: `hds-core::ratelimit` (дефолты/мусор/`per_token`, общий bucket пользователя, пер-пользовательский параллелизм), `hds-core::queue::per_user_limit_rejects_immediately` (снапшот + `rejected_user`), сокет-тесты `crates/hds-mcp/tests/quota_socket.rs` (пер-пользовательский `429`+hint доходит до клиента на реальном сервере; **два токена одного пользователя делят квоту** — F10.3), `queue_socket.rs` обновлён под новый hint. Рантайм: сокет-тесты = живой HTTP-сервер + реальная очередь/лимитер (без GPU). |
 | T5 | `1e4d5c5` | Нагрузочная приёмка. Harness `tools/parity/load5.py` (без сторонних зависимостей): собирает изолированный корпус (120 текстов)→песочный индекс (`hds index`, корень — junction-root `.venv`/`sidecar`/`hds`, боевая `index.pause` не трогается; **грабля**: `project_root()/index.pause` читается индексатором, поэтому песочнице нужен свой корень), поднимает песочный `llm_host` (заданные `parallel`/`ctx_per_slot`) и `hds mcp-http` (server-профиль, `access.enabled: true`, queue on) с 5 токенами/пользователями, шлёт **5 одновременных РЕАЛЬНЫХ `ask_my_files`** через `/mcp`, пишет латентности/коды/снапшот очереди/VRAM в `tools/parity/out/m4_load_<tag>.json`; флаги `--index-during` (`hds index --full` параллельно) и `--no-rerank`; убирает за собой системный state-каталог. **Прогоны (RTX 3060, 5 клиентов, реальный RAG, KV q8_0):** `parallel 5 / ctx 16384` → все `200`: p50 25,7 с, **p95 49,6 с**, wall 49,6 с, VRAM 8916→9669 МиБ (SLA ≤5 мин — **выполнен**); `parallel 2` → p50 42,3 / p95 58,1 с; `parallel 3` → p50 30,8 / p95 48,9 с (в обоих очередь реально ждёт: `executing`≤2/3, 3 запроса ждут, отказов/таймаутов 0); **индексация параллельно** → все `200`, но p95 315,1 с (**за порогом**), при этом индексатор реально уступает (одиночный проход 25 с → 333 с) и «database is locked» нет; `--no-rerank` → p95 315,2 с (**реранкер не причина**). Остаточный риск (см. §7/STATUS): при 5 занятых слотах чата + боевом наборе сервисов наблюдается **одиночный выброс ~305–315 с** на одном из запросов (загрузка/перепланирование on-demand роли `embedding`), тогда как 4 других отвечают за ~27 с; на пустой/меньшей нагрузке — p95 49–58 с. Чек-лист внешнего HTTPS (домен/сертификат) — на машине с прокси, вне dev-стенда. |
 | T5 (стенд) | `1e4d5c5` | Отчёты прогонов: `tools/parity/out/m4_load_{p5_16384,p2_16384,p3_16384,p5_idx,p5_final,p5_norerank}.json` (гитигнор). |
-| T6 | `— (этот коммит)` | Доклад: `README.md` §«Слоты и SLA» (квоты по пользователю, итоги WAL/нагрузки), `README_SERVER_MULTIUSER.md` §8 «Портрет отказов» (новые коды/hint) и §11 (квоты, T5-числа), `STATUS.md` (M4 целиком), `PLAN_SERVER_MULTIUSER.md` §9 (статус M4), журнал §8a; закрытие `M3_CODE_REVIEW.md` в части T0 (отметки «закрыто», история сохранена). |
+| T6 | `— (этот коммит)` | Доклад: `README.md` §«Слоты и SLA» (квоты по пользователю, итоги WAL/нагрузки), `README_SERVER_MULTIUSER.md` §8 «Портрет отказов» (новые коды/hint) и §11 (квоты, T5-числа), `STATUS.md` (M4 целиком), `PLAN_SERVER_MULTIUSER.md` §9 (статус M4), журнал §8a; закрытие `docs/archive/M3_CODE_REVIEW.md` в части T0 (отметки «закрыто», история сохранена). |
 
 
 ## 9. Ссылки
 
 - `PLAN_SERVER_MULTIUSER.md` — §2 **W3** (конкурентность/планирование/квоты), §5 **Э4**, §9.
-- `M3_CODE_REVIEW.md` — находки M3 (F1–F10) и **незакрытые хвосты M2 (F5–F10)** — источник трека T0.
+- `docs/archive/M3_CODE_REVIEW.md` — находки M3 (F1–F10) и **незакрытые хвосты M2 (F5–F10)** — источник трека T0.
 - `PLAN_M3_NETWORK_PERIMETER.md` — предыдущий этап (периметр), образец структуры и журнала.
 - `PLAN_M2_SERVER_PROFILE.md` — профиль/службы; `PLAN_M1_ACCESS_PROJECTS.md` — токены/проекты.
 - `README_SERVER_MULTIUSER.md` — сценарии доступа (куда добавить раздел о SLA/очереди).
 - `tools/parity/` — спайки/замеры и место для нагрузочного отчёта M4.
-- `M4_HANDOFF_PROMPT.md` — промт для нового чата.
+- `docs/archive/M4_HANDOFF_PROMPT.md` — промт для нового чата.
 
 
 

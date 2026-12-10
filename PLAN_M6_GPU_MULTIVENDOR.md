@@ -3,9 +3,9 @@
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §2 (**W4** «GPU: несколько карт и разные вендоры»),
 > §5 (**этап Э5**), §6 (риск «CUDA+Vulkan одновременно»), §8.1 (эскиз `gpu.devices`).
 > Структура — по образцу `PLAN_M5_EXTERNAL_CHAT.md`; промт предыдущего этапа —
-> `M5_HANDOFF_PROMPT_2.md`; код-ревью M5 — `M5_CODE_REVIEW.md`.
+> `docs/archive/M5_HANDOFF_PROMPT_2.md`; код-ревью M5 — `docs/archive/M5_CODE_REVIEW.md`.
 >
-> **Основание:** M1–M5 закрыты (M5 прошёл код-ревью без условий, `M5_CODE_REVIEW.md`).
+> **Основание:** M1–M5 закрыты (M5 прошёл код-ревью без условий, `docs/archive/M5_CODE_REVIEW.md`).
 > Владелец выбрал следующий этап — **Э5** (10.10.2026). Целевые профили: «1 мощная карта»,
 > «N ординарных», «AMD+NVIDIA» (эта машина), «Apple Silicon (Metal)» (macOS-сервер).
 > **Статус:** запланирован 10.10.2026. Ветка — **`server-multiuser`**.
@@ -292,7 +292,7 @@ gpu:
 
 ## 9. Ссылки
 - `PLAN_SERVER_MULTIUSER.md` — §2 **W4**, §5 **Э5**, §6 (риски), §8.1 (`gpu.devices`), §9.
-- `PLAN_M5_EXTERNAL_CHAT.md` — предыдущий этап; `M5_CODE_REVIEW.md` — его код-ревью.
+- `PLAN_M5_EXTERNAL_CHAT.md` — предыдущий этап; `docs/archive/M5_CODE_REVIEW.md` — его код-ревью.
 - `PLAN_W2_LLM_HOST.md` (§A1/A2, выбор устройства), `tools/parity/W2_REPORT.md` (модули, пробы).
 - `engine-patch/README.md` — сборка/патч движка; `tools/parity/SPIKES.md` — спайки (`spike6_*`).
 - `tools/parity/load5.py` — стенд; `tools/parity/out/` — артефакты (гитигнор).

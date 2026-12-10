@@ -6,7 +6,7 @@
 > **Статус:** запланирован 10.10.2026 (по итогам Э8). Ветка — **`server-multiuser`**.
 > **Объём согласован владельцем (10.10.2026, `PLAN_M8_INSTALL_PACKAGES.md` §7):** клиент —
 > **Cline, без Hermes** (п. 4); формат поставки — **zip + скрипты** (п. 1). Промт для старта —
-> `M8_HANDOFF_PROMPT_3.md`.
+> `docs/archive/M8_HANDOFF_PROMPT_3.md`.
 >
 > **Зависимости:** M1 (доступ/токены), M2 (профиль `server`, `GET /health` MCP), M3 (TLS-прокси,
 > `trusted_proxy`), M7 (выдача токенов `hds token new`), Э8 (`install_server.*`, `update.ps1`).
@@ -149,4 +149,4 @@
 - Код: `crates/hds-core/src/cline.rs`, `crates/hds-cli/src/cmd/cline_sync.rs`,
   `crates/hds-cli/src/main.rs`, `install_cline.ps1`, `installers/install_cline_macos.sh`,
   `installers/build_rust_release.ps1`, `installers/proxy/`.
-- Промт — `M8_HANDOFF_PROMPT_3.md`. Артефакты — `tools/parity/out/m9_*` (гитигнор).
+- Промт — `docs/archive/M8_HANDOFF_PROMPT_3.md`. Артефакты — `tools/parity/out/m9_*` (гитигнор).

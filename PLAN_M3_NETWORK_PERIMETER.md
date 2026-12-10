@@ -2,7 +2,7 @@
 
 > Дополняет `PLAN_SERVER_MULTIUSER.md` §5 (этап **Э2**, сетевая часть), §2 (**W2**).
 > Структура — по образцу `PLAN_M2_SERVER_PROFILE.md`. Промт для нового чата —
-> `M3_HANDOFF_PROMPT.md`. Код-ревью предыдущего этапа — `M2_CODE_REVIEW.md`.
+> `docs/archive/M3_HANDOFF_PROMPT.md`. Код-ревью предыдущего этапа — `docs/archive/M2_CODE_REVIEW.md`.
 >
 > **Основание:** решения заказчика 07.10.2026 (`PLAN_SERVER_MULTIUSER.md`, шапка):
 > периметр — **reverse-proxy с TLS** (наружу только `/mcp` и `/ui`); **UI — только
@@ -16,7 +16,7 @@
 >
 > **Зависимости:** M1 (токены/Bearer/admin — основа для аудита и rate-limit по
 > токену) и M2 (профиль `server`, state dir, службы — куда пишется аудит-лог).
-> Включает трек **T0** — быстрые фиксы дефектов M2 (`M2_CODE_REVIEW.md` §5).
+> Включает трек **T0** — быстрые фиксы дефектов M2 (`docs/archive/M2_CODE_REVIEW.md` §5).
 
 ## 1. Вводные (факты из кода, а не предположения)
 
@@ -119,7 +119,7 @@ Win/macOS (Э8/Э9); эксплуатация `healthz`/бэкап (Э10); на�
 
 ## 4. Треки
 
-### T0. Быстрые фиксы дефектов M2 (код-ревью `M2_CODE_REVIEW.md`) — 0,5 дн
+### T0. Быстрые фиксы дефектов M2 (код-ревью `docs/archive/M2_CODE_REVIEW.md`) — 0,5 дн
 - [x] **F1:** `sc_args` — `DisplayName` через `format!("… {role}")`
       (`crates/hds-cli/src/cmd/service.rs:239`); тест проверяет DisplayName.
 - [x] **F4:** `run_ui.ps1` берёт `ui.host/port` из конфига (не жёсткий 8765);
@@ -222,7 +222,7 @@ Win/macOS (Э8/Э9); эксплуатация `healthz`/бэкап (Э10); на�
 | T2 | `5aa2ee6` `feat(audit)` | `hds-core::audit` (JSONL, ротация `audit.jsonl` → `.1`); события login_ok/fail, unauthorized, tool_call, admin_op, token_revoke; пункт `audit` в `hds check`/`/api/diagnostics`; **рантайм**: живой логин/отказ/401 → три корректные строки JSONL при `profile: server` (аудит включён по умолчанию) |
 | T3 | `f1a7dad` `feat(ratelimit)` | `hds-core::ratelimit` (token-bucket, login-лимит, max_inflight); 429 + `Retry-After` + `X-RateLimit-Limit` на MCP и UI; **рантайм**: burst 5 → 5×200, 6-й → `429` c `Retry-After: 1` |
 | T4 | `55f4d24` `feat(http)` | `http.max_body_kb` → 413 без чтения тела; `http.max_conns` → 503 без спавна (RAII-декремент); единый `{error,hint}`; F2 fail-closed UI-гейта; **рантайм**: тело 5 КБ при лимите 1 КиБ → `413 {"error":"payload too large",...}` |
-| T5 | (этот коммит) `docs(server)` | README/README_SERVER_MULTIUSER §11, STATUS.md, PLAN_SERVER_MULTIUSER §9, этот журнал; в репозиторий добавлены `PLAN_M3_NETWORK_PERIMETER.md`, `M2_CODE_REVIEW.md`, `M3_HANDOFF_PROMPT.md` |
+| T5 | (этот коммит) `docs(server)` | README/README_SERVER_MULTIUSER §11, STATUS.md, PLAN_SERVER_MULTIUSER §9, этот журнал; в репозиторий добавлены `PLAN_M3_NETWORK_PERIMETER.md`, `docs/archive/M2_CODE_REVIEW.md`, `docs/archive/M3_HANDOFF_PROMPT.md` |
 
 Приёмка (§5): всё закрыто, кроме полного внешнего HTTPS-обхода (нужен домен и
 сертификаты — вне компа разработки; образцы и заголовки проверены сокетами).
@@ -233,7 +233,7 @@ Win/macOS (Э8/Э9); эксплуатация `healthz`/бэкап (Э10); на�
 
 - `PLAN_SERVER_MULTIUSER.md` — §2 W2, §5 Э2, §8.4 (эскиз Caddy), §9.
 - `PLAN_M2_SERVER_PROFILE.md` — предыдущий этап (профиль/службы).
-- `M2_CODE_REVIEW.md` — находки F1–F10 (источник трека T0).
+- `docs/archive/M2_CODE_REVIEW.md` — находки F1–F10 (источник трека T0).
 - `README_SERVER_MULTIUSER.md` — сценарии доступа.
-- `M3_HANDOFF_PROMPT.md` — промт для нового чата.
+- `docs/archive/M3_HANDOFF_PROMPT.md` — промт для нового чата.
 
